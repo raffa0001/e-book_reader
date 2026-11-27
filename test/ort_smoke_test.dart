@@ -33,6 +33,7 @@ void main() {
     final modelFile = File('models/raw/tiny-voca/onnx/model.onnx');
     final vectorsFile = File('models/reference/test_vectors.json');
     if (!modelFile.existsSync() || !vectorsFile.existsSync()) {
+      // ignore: avoid_print
       print('skipped: dev model tree not present (host-only smoke test)');
       return;
     }
