@@ -1,0 +1,18 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock  # apps: relock as deps change; uncomment to pin
+*.idb
+*.idb.sqlite
+
+# Large model weights (fetched by tools/model_pipeline.py, pinned by SHA256)
+models/raw/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
