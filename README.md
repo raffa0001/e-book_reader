@@ -29,7 +29,7 @@ not actually Python.
 | PDF | pdfx (pdfium) |
 | EPUB | `epub_pro` (parse) + `flutter_readium` spike for rendering; fallback: reflow on engine `Paragraph` |
 | TTS | tiny-voca `model.onnx` (int8 at build time) + dizione Dart port |
-| G2P | ONNX (1.8 MB) exported from dizione's PyTorch source; fallback: Dart GRU |
+| G2P | **Dart port of `g2p.py` directly** (no ONNX: torch GRUCell gate blend differs from the reference; author marks the NumPy arithmetic as the portable reference) — verified against `models/reference/g2p_vectors.json` (2000 words) |
 | Runtime | onnxruntime via Flutter FFI — **vendored at `third_party/onnxruntime`** (upstream 1.4.1 pins compileSdk 33; AAR needs ≥34) |
 | Playback | audioplayers (chunk queue); upgrade path: AAudio ring buffer |
 | Translation | NLLB-200-distilled-600M ONNX int8 |
@@ -77,6 +77,9 @@ Implications and mitigations:
 - [ ] flutter_readium spike (EPUB rendering decision)
 - [x] int8 quantization of tiny-voca for the app asset
       (21.4 MB -> 8.1 MB, corr 0.96 vs f32, `tools/quantize.py`)
+- [x] G2P decision: Dart port (torch GRU semantics differ — verified);
+      2000 word conformance vectors generated (`tools/gen_g2p_vectors.py`)
+- [x] flutter_readium spike — builds + bundles; on-device render check pending tablet
 
 ## Phases
 
