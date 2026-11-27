@@ -74,7 +74,8 @@ Implications and mitigations:
 - [x] Conformance vectors generated (239)
 - [ ] flutter build apk (first run)
 - [ ] flutter_readium spike (EPUB rendering decision)
-- [ ] int8 quantization of tiny-voca for the app asset
+- [x] int8 quantization of tiny-voca for the app asset
+      (21.4 MB -> 8.1 MB, corr 0.96 vs f32, `tools/quantize.py`)
 
 ## Phases
 
