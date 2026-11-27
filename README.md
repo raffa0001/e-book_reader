@@ -30,7 +30,7 @@ not actually Python.
 | EPUB | `epub_pro` (parse) + `flutter_readium` spike for rendering; fallback: reflow on engine `Paragraph` |
 | TTS | tiny-voca `model.onnx` (int8 at build time) + dizione Dart port |
 | G2P | ONNX (1.8 MB) exported from dizione's PyTorch source; fallback: Dart GRU |
-| Runtime | onnxruntime via Flutter FFI; fallback: wrapper over onnxruntime Android AAR |
+| Runtime | onnxruntime via Flutter FFI — **vendored at `third_party/onnxruntime`** (upstream 1.4.1 pins compileSdk 33; AAR needs ≥34) |
 | Playback | audioplayers (chunk queue); upgrade path: AAudio ring buffer |
 | Translation | NLLB-200-distilled-600M ONNX int8 |
 | Dictionary | dictionaryapi.dev (free, no key) |
@@ -72,7 +72,8 @@ Implications and mitigations:
 - [x] Models fetched + SHA256-pinned (45.5 MB under models/raw/, gitignored)
 - [x] Reference TTS verified (F2/M2), ONNX parity confirmed
 - [x] Conformance vectors generated (239)
-- [ ] flutter build apk (first run)
+- [x] flutter build apk (first run) — `libonnxruntime.so` confirmed in APK;
+      onnxruntime plugin vendored at third_party/ (compileSdk 33 -> 36 fix)
 - [ ] flutter_readium spike (EPUB rendering decision)
 - [x] int8 quantization of tiny-voca for the app asset
       (21.4 MB -> 8.1 MB, corr 0.96 vs f32, `tools/quantize.py`)

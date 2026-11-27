@@ -6,7 +6,10 @@ plugins {
 
 android {
     namespace = "com.ebooks.ebooks"
-    compileSdk = flutter.compileSdkVersion
+    // Plugin AARs (onnxruntime, audioplayers, ...) require >= 34; the Flutter
+    // template default (flutter.compileSdkVersion) resolves to 33 here.
+    // Bump to 37 + AGP 9.1/Gradle 9.3 when flutter_readium lands.
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
