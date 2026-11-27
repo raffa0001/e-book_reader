@@ -1,5 +1,7 @@
 package com.ebooks.ebooks
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// FlutterFragmentActivity, not FlutterActivity: required by flutter_readium
+// (its Readium navigator view crashes under FlutterActivity).
+class MainActivity : FlutterFragmentActivity()

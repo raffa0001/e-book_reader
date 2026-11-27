@@ -8,13 +8,15 @@ android {
     namespace = "com.ebooks.ebooks"
     // Plugin AARs (onnxruntime, audioplayers, ...) require >= 34; the Flutter
     // template default (flutter.compileSdkVersion) resolves to 33 here.
-    // Bump to 37 + AGP 9.1/Gradle 9.3 when flutter_readium lands.
-    compileSdk = 36
+    // flutter_readium's Readium kotlin-toolkit 3.4.0 AARs declare minCompileSdk 37.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // flutter_readium's Readium artifacts require core library desugaring.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -49,4 +51,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // flutter_readium requirement (Readium kotlin-toolkit artifacts).
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
