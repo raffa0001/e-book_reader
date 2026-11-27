@@ -74,12 +74,13 @@ Implications and mitigations:
 - [x] Conformance vectors generated (239)
 - [x] flutter build apk (first run) — `libonnxruntime.so` confirmed in APK;
       onnxruntime plugin vendored at third_party/ (compileSdk 33 -> 36 fix)
-- [ ] flutter_readium spike (EPUB rendering decision)
 - [x] int8 quantization of tiny-voca for the app asset
       (21.4 MB -> 8.1 MB, corr 0.96 vs f32, `tools/quantize.py`)
 - [x] G2P decision: Dart port (torch GRU semantics differ — verified);
       2000 word conformance vectors generated (`tools/gen_g2p_vectors.py`)
 - [x] flutter_readium spike — builds + bundles; on-device render check pending tablet
+- [x] reproducible build: `tools/setup.sh` (host) + `docker/Dockerfile`
+      (fully pinned); clean-container APK verified (sha256 7d8fd7b0…)
 
 ## Phases
 
@@ -89,3 +90,42 @@ Implications and mitigations:
 3. Dictionary + EPUB reader
 4. Translator — NLLB, bilingual mode, book-translation job, Tagalog test
 5. Polish — bookmarks, caches, saved words, app icon
+
+## Building on a new machine
+
+Everything external is pinned to a checksum, so a clean machine builds the
+same APK. Two paths:
+
+**A. Host** (uses the system where possible; installs under `$HOME` unless
+`FLUTTER_DIR` / `ANDROID_HOME` are set):
+
+```bash
+bash tools/setup.sh          # JDK 21, Flutter 3.50.1, Android SDK 37,
+                             # python venv (pinned), SHA256-pinned models
+flutter build apk --debug    # -> build/app/outputs/flutter-apk/app-debug.apk
+```
+
+Idempotent — re-running verifies and only fills what is missing. If the
+machine has stale cmdline-tools that cannot see the new SDK packages, the
+script replaces them with the pinned build and retries.
+
+**B. Docker** (ephemeral: fetch → build → copy out → delete; nothing is
+left on the host except `dist/app-debug.apk`):
+
+```bash
+bash tools/docker_build.sh           # build, keep image for rebuilds
+bash tools/docker_build.sh --clean   # also remove the image afterwards
+```
+
+Pins (same values in `tools/setup.sh` and `docker/Dockerfile`):
+
+| input | pin |
+|---|---|
+| base image (Docker) | `debian:trixie-slim@sha256:ab3b3c…a575d` (glibc — the Android build-tools ship glibc-linked native binaries, which is also why this is not Alpine; Debian 13 stable provides the Python 3.13 the pinned venv pins need) |
+| JDK | Temurin 21.0.11+10 @ sha256 `4b2220…ca4de` |
+| Android SDK | cmdline-tools 23.0 (build 16111833) @ sha1+size (the only hashes Google publishes) + `platforms;android-37`, `build-tools;36.0.0`, `platform-tools` |
+| Flutter | 3.50.1-stable @ sha256 `4ad17f…2678` |
+| Dart deps | `pubspec.lock` (committed) |
+| Gradle / AGP / Kotlin | 9.5.0 (wrapper) / 9.3.1 / 2.4.20 (in `android/`, committed) |
+| onnxruntime plugin | vendored at `third_party/` (committed) |
+| models | SHA256-pinned by `tools/model_pipeline.py`; int8 quantized with the exact onnxruntime in `tools/requirements.txt` |

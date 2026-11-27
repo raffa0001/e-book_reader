@@ -1,0 +1,9 @@
+# Keep the Docker build context small (~few MB, not ~9 GB).
+# The APK build only needs the sources + pinned configs; nothing else.
+.git
+.gradle
+build
+dist
+.venv
+models
+*.apk

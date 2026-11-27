@@ -1,0 +1,9 @@
+# Python tooling for the model pipeline (tools/*.py).
+# Exact pins of the environment that produced the committed artifacts —
+# the int8 asset's byte-exact reproducibility depends on the onnxruntime
+# version, so these are not ranges.
+# Requires Python >= 3.12 (numpy 2.5.5 / onnxruntime 1.32.0 wheels);
+# docker/Dockerfile uses Debian trixie (python 3.13).
+numpy==2.5.5
+onnx==1.23.2
+onnxruntime==1.32.0

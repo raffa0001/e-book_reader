@@ -21,3 +21,6 @@ models/reference/*.wav
 *.iml
 .vscode/
 .DS_Store
+
+# docker build output
+dist/
