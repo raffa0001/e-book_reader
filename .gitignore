@@ -24,3 +24,4 @@ models/reference/*.wav
 
 # docker build output
 dist/
+release/
