@@ -39,12 +39,42 @@ not actually Python.
 ## Dev stack
 
 - Host: Linux, JDK 21, Android SDK 34/36 + build-tools 36 + NDK, Python 3.12
-- Flutter: install in Phase 0
+- Flutter 3.50.1 (Dart 3.14.0) at ~/flutter
 - Model pipeline: `tools/model_pipeline.py` — SHA256-pinned downloads,
   int8 quantization, G2P ONNX export, dizione reference test-vector generation
 - Quality gate: conformance suite — dizione's 229 `tricky_sentences.txt`
-  + corpus token comparison (Dart port must match Python reference)
+  blocks (in `models/reference/test_vectors.json`, 239 vectors incl. expected
+  words/phones) + full id/stress/symbol match vs the Python reference
 - Tests: `dart test`, `flutter_test` + goldens; device: tablet via USB (emulator until then)
+- Python reference TTS: `.venv/bin/python -m tiny_voca.infer ...` with
+  `DIZIONE_DATA=models/raw/tiny-voca/phonemizer` (verified 2026-11-27: both
+  voices, ONNX parity corr 0.99 vs PyTorch reference)
+
+### Supply-chain note (2026-11-27)
+
+`microsoft/onnxruntime` **left GitHub on 2026-11-18** (repo + releases 404).
+Implications and mitigations:
+
+- **Android (the app's path) is safe**: the plugin's AAR
+  (`com.microsoft.onnxruntime:onnxruntime-android:1.15.1`) is still served by
+  Maven Central (verified 200 OK, 22 MB). `flutter build apk` resolves it.
+- Host desktop tests need `libonnxruntime.so.1.15.1` on the system (the
+  plugin dlopens that exact name on Linux); no official tarball is downloadable
+  anymore. `test/ort_smoke_test.dart` skips when the file/model tree is absent.
+- PyPI still publishes onnxruntime wheels (1.32.0 as of 2026-11-13) — the
+  Python reference tooling is unaffected.
+
+## Phase 0 status (2026-11-27)
+
+- [x] Flutter + Android toolchain verified on host
+- [x] Project scaffold, deps resolved (riverpod 3.5, onnxruntime 1.4.1, pdfx 2.11,
+      epub_pro 5.6, drift 2.35, audioplayers 6.8, file_picker 13.4, dio 5.11)
+- [x] Models fetched + SHA256-pinned (45.5 MB under models/raw/, gitignored)
+- [x] Reference TTS verified (F2/M2), ONNX parity confirmed
+- [x] Conformance vectors generated (239)
+- [ ] flutter build apk (first run)
+- [ ] flutter_readium spike (EPUB rendering decision)
+- [ ] int8 quantization of tiny-voca for the app asset
 
 ## Phases
 

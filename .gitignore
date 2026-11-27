@@ -11,6 +11,9 @@ pubspec.lock  # apps: relock as deps change; uncomment to pin
 # Large model weights (fetched by tools/model_pipeline.py, pinned by SHA256)
 models/raw/
 
+# Python venv (reference TTS tooling)
+.venv/
+
 # IDE / OS
 .idea/
 *.iml
