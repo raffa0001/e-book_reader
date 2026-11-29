@@ -1,0 +1,320 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/book.dart';
+import '../../data/library_repository.dart';
+import '../dictionary/dictionary_screen.dart';
+import '../dictionary/dictionary_service.dart';
+import '../dictionary/saved_words_store.dart';
+import 'bookmarks_sheet.dart';
+import '../reader/reader_route.dart';
+import '../reader/reader_settings.dart';
+import 'book_tile.dart';
+
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({
+    super.key,
+    required this.repository,
+    required this.settings,
+    required this.dictionaryService,
+    required this.savedWords,
+  });
+
+  final LibraryRepository repository;
+  final ReaderSettingsStore settings;
+  final DictionaryService dictionaryService;
+  final SavedWordsStore savedWords;
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+  bool _importing = false;
+  int _completed = 0;
+  int _total = 0;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  List<Book> _visibleBooks() {
+    final List<Book> books = List<Book>.of(widget.repository.books)
+      ..sort((Book a, Book b) {
+        final DateTime aDate = a.lastOpenedAt ?? a.addedAt;
+        final DateTime bDate = b.lastOpenedAt ?? b.addedAt;
+        return bDate.compareTo(aDate);
+      });
+    final String query = _query.trim().toLowerCase();
+    if (query.isEmpty) {
+      return books;
+    }
+    return books
+        .where((Book book) =>
+            book.title.toLowerCase().contains(query) ||
+            (book.author?.toLowerCase().contains(query) ?? false))
+        .toList();
+  }
+
+  Future<void> _import() async {
+    if (_importing) {
+      return;
+    }
+    final List<PlatformFile> picked;
+    try {
+      picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const <String>['epub', 'pdf'],
+        dialogTitle: 'Add books to your library',
+      );
+    } on Object catch (error) {
+      _message('Could not open the file picker: $error');
+      return;
+    }
+    if (picked.isEmpty || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _importing = true;
+      _completed = 0;
+      _total = picked.length;
+    });
+    try {
+      final ImportSummary summary = await widget.repository.importSources(
+        picked
+            .map((PlatformFile file) => ImportSource(
+                  name: file.name,
+                  readBytes: file.readAsBytes,
+                ))
+            .toList(),
+        onProgress: (int completed, int total) {
+          if (!mounted) {
+            return;
+          }
+          setState(() {
+            _completed = completed;
+            _total = total;
+          });
+        },
+      );
+      if (!mounted) {
+        return;
+      }
+      final List<String> parts = <String>[
+        if (summary.imported > 0) '${summary.imported} added',
+        if (summary.duplicates > 0) '${summary.duplicates} already here',
+        if (summary.failed > 0) '${summary.failed} failed',
+      ];
+      _message(parts.isEmpty ? 'Nothing imported' : parts.join(' · '));
+    } finally {
+      if (mounted) {
+        setState(() => _importing = false);
+      }
+    }
+  }
+
+  void _open(Book book) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => ReaderRoute(
+          book: book,
+          repository: widget.repository,
+          settings: widget.settings,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete(Book book) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Remove book?'),
+        content: Text(
+          '"${book.title}" will be removed from the library. '
+          'The original file is not touched.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    await widget.repository.delete(book);
+  }
+
+  void _message(String text) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Library'),
+        actions: <Widget>[
+          IconButton(
+            tooltip: 'Bookmarks',
+            icon: const Icon(Icons.bookmarks_outlined),
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              builder: (BuildContext context) => BookmarksSheet(
+                repository: widget.repository,
+                settings: widget.settings,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Dictionary',
+            icon: const Icon(Icons.menu_book_outlined),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (BuildContext context) => DictionaryScreen(
+                  service: widget.dictionaryService,
+                  saved: widget.savedWords,
+                ),
+              ),
+            ),
+          ),
+        ],
+        bottom: _importing
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(4),
+                child: LinearProgressIndicator(
+                  value: _total == 0 ? null : _completed / _total,
+                ),
+              )
+            : null,
+      ),
+      body: Column(
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: TextField(
+              controller: _search,
+              onChanged: (String value) => setState(() => _query = value),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search title or author',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: widget.repository,
+              builder: (BuildContext context, Widget? child) {
+                if (widget.repository.isEmpty) {
+                  return _EmptyLibrary(onImport: _import);
+                }
+                final List<Book> books = _visibleBooks();
+                if (books.isEmpty) {
+                  return const Center(child: Text('No matches'));
+                }
+                return GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 220,
+                    mainAxisSpacing: 16,
+                    crossAxisSpacing: 16,
+                    childAspectRatio: 0.62,
+                  ),
+                  itemCount: books.length,
+                  itemBuilder: (BuildContext context, int index) {
+                    final Book book = books[index];
+                    return BookTile(
+                      book: book,
+                      cover: widget.repository.coverFor(book),
+                      onTap: () => _open(book),
+                      onDelete: () => _confirmDelete(book),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _importing ? null : _import,
+        icon: const Icon(Icons.add),
+        label: const Text('Import'),
+      ),
+    );
+  }
+}
+
+class _EmptyLibrary extends StatelessWidget {
+  const _EmptyLibrary({required this.onImport});
+
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              Icons.auto_stories_outlined,
+              size: 72,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: 16),
+            Text('No books yet', style: theme.textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Text(
+              'Import an EPUB or PDF to start your library. '
+              'Books are copied into the app so they stay available offline.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: onImport,
+              icon: const Icon(Icons.add),
+              label: const Text('Import books'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

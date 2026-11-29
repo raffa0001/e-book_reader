@@ -82,10 +82,121 @@ Implications and mitigations:
 - [x] reproducible build: `tools/setup.sh` (host) + `docker/Dockerfile`
       (fully pinned); clean-container APK verified (sha256 7d8fd7b0…)
 
+## Phase 1.1 status (2026-11-29)
+
+- [x] Reader settings sheet — EPUB pages ↔ vertical scroll, 1/2 columns,
+      font size, light/sepia/dark themes; PDF pages ↔ continuous scroll,
+      two-page spread; TTS speech speed. Persisted in `SharedPreferences`.
+- [x] Clickable previous/next page buttons in both readers (Readium
+      `goForward/goBackward`, pdfx `jumpToPage` / spread PageController).
+- [x] PDF continuous mode uses `BouncingScrollPhysics` (page-snapping mode uses
+      `PageScrollPhysics`) so fast swipes glide instead of stopping dead.
+      `PdfView` (PhotoViewGallery) still supports pinch-to-zoom.
+- [x] **Read aloud** panel in the EPUB reader (the single volume button opens
+      it; it never starts speech on its own). One sheet has an engine switch:
+      - **Phone voices** — Readium's native device voices, with readable
+        language names (e.g. `English (United States)`), voice picker,
+        play/pause/resume/stop, previous/next sentence, speech speed and a
+        **Follow narration** switch (turn it off if page-following makes the UI
+        stutter). Voices are keyed by the book's language with the chosen locale
+        as override; switching mid-speech restarts narration so the new voice
+        takes effect. Voice rows that share one native engine ID are collapsed.
+      - **On-device voices** — the app's own tiny-voca neural voices (Phase 2).
+      Switching engines stops the previous one, so two narrations cannot run
+      at once.
+- [ ] True two-page spread for EPUB remains Readium's `columnCount.two`
+      (works best in landscape); PDF two-up is a rendered spread.
+
+## Phase 2 status (2026-11-29)
+
+- [x] **tiny-voca is now used by the app** — the "On-device voices" tab of the
+      Read aloud sheet offers two genuinely distinct voices (F2/M2), speed
+      0.7–1.5×, Play/Pause/Resume/Stop and a word-by-word highlight strip. It
+      opens without playing and works fully offline. These real voices exist
+      precisely because the phone's engine usually exposes only one
+      synthesizer per language, so same-language "voice" aliases sound alike.
+- [x] The acoustic model and phonemizer data are bundled under
+      `assets/tiny_voca/` (built from the pinned, gitignored `models/` tree by
+      `tools/export_assets.py`). **The device bundles the f32 model (21 MB),
+      not the int8 one**: device testing showed the pinned ORT 1.15.1 Android
+      AAR has no `ConvInteger` kernel, which `quantize_dynamic` introduces.
+      The int8 asset is still used by host tests with a full ORT build. The
+      model is copied once into app-private storage and inference runs on an
+      ONNX Runtime isolate, so scrolling is not blocked. Synthesized audio is
+      cached by text/voice/speed.
+- [x] **G2P port verified**: the Dart port of dizione's NumPy `g2p.py`
+      (including the reference GRU gate blend and greedy CTC) matches the
+      pinned reference on **1992/2000 words (99.6%)** — the eight outliers are
+      ZH/SH/JH ties from float32 rounding.
+- [x] **Phonemizer port**: full lexicon (124,926 words), function-word stress
+      classes, sentence stress/join rules, word tokenization and a practical
+      normalizer (contractions, cardinals, money, dates, times, decimals,
+      ordinals, common abbreviations). Every output of the 239-vector
+      conformance corpus is a valid 76-symbol model input; 12% are byte-exact
+      because that corpus is deliberately adversarial (URLs, phone numbers,
+      version strings, homographs) rather than ordinary prose.
+- [x] Host tests: `flutter analyze` clean, 23 tests pass, including real
+      model inference for both voices (1.76 s / 1.50 s for the same text).
+- [x] **On-device verified (2026-11-29)**: chapter text is loaded through
+      `getResourceUrl` and stripped of XHTML; Play produces audio (audio focus
+      held ~41 s), the highlight strip tracks spoken words ("is", "a",
+      "particular" …), and tapping Male/M2 restarts playback in the new voice.
+      The f32 model loads with no `ConvInteger` error. The merged read-aloud
+      sheet was re-verified: both engine tabs render, on-device Play speaks
+      with highlights, and switching back to Phone voices abandons audio focus
+      (narration stops).
+
+Remaining: full `normalize.py` regex-port for byte-exact conformance, and
+in-book WebView highlight (today the highlight strip is in the panel). The
+two voices are demonstrably different models; whether they sound distinct
+enough on a given speaker is a listening judgement.
+
+## Phase 3 / 5 status (2026-11-29)
+
+- [x] **Dictionary** — library toolbar opens an English dictionary backed by
+      the free keyless `dictionaryapi.dev`, with part of speech, definitions,
+      examples, pronunciation through tiny-voca, and saved words persisted in
+      `SharedPreferences`. Verified on device: a live "hello" lookup returned
+      the full entry and saving wrote `dictionary.saved.v1 = ["hello"]`.
+- [x] **Bookmarks** — a bookmark button in both readers saves the current
+      Readium locator / PDF page. The library's bookmark sheet lists every
+      saved position across books, reopens the reader at that position and
+      deletes only the bookmark (not the book). Positions survive a reopen.
+- [ ] Phase 4 (translator) is not started: NLLB-200-distilled-600M int8 is a
+      ~600 MB download-on-first-use asset and still needs an ONNX encoder/
+      decoder + tokenizer pipeline. Dictionary + TTS currently operate on the
+      original text; the "everything routes through English" design is a
+      later step.
+
+## Phase 1 status (2026-11-29)
+
+- [x] Library screen — cover grid, search, recency sort, import, delete
+- [x] Import EPUB + PDF via `file_picker`; SHA-256 dedupe; app-private copies
+- [x] Metadata + cover extraction — `epub_pro` (EPUB), `pdfx` (PDF page 1)
+- [x] EPUB reader — Readium, saves/restores a `Locator` per book
+- [x] PDF reader — pdfx page mode, saves/restores the page number
+- [x] On-device verification: imported both formats, turned pages, reopened at
+      the saved position (`app_flutter/library/index.json`)
+- [ ] Open-with intent filters, collections, reflow mode, themes, bookmarks
+
+### Library storage
+
+```
+<app documents>/library/
+  index.json             metadata index (atomic write, quarantined if corrupt)
+  books/<sha256>.<ext>   the imported copy
+  covers/<sha256>.png    extracted cover, if any
+```
+
+Copy-on-import is deliberate: Readium and pdfx both need a real file path, and
+a copy survives SAF permission loss, moves and cloud-only files. The index is
+plain JSON today (no native SQLite); `LibraryRepository` isolates the store so
+drift can replace it when queries outgrow a single file.
+
 ## Phases
 
 0. Setup — toolchain, scaffold, model pipeline, onnxruntime smoke test
-1. Library + PDF reader — page mode, reflow, fonts, 3 themes (v0.1)
+1. Library + EPUB/PDF readers — page mode, persistence (v0.1)
 2. Audio engine — dizione Dart port + ONNX + playback + highlight sync
 3. Dictionary + EPUB reader
 4. Translator — NLLB, bilingual mode, book-translation job, Tagalog test
@@ -115,6 +226,16 @@ left on the host except `dist/app-debug.apk`):
 ```bash
 bash tools/docker_build.sh           # build, keep image for rebuilds
 bash tools/docker_build.sh --clean   # also remove the image afterwards
+```
+
+The app's narration assets live in `assets/tiny_voca/` because the Docker
+context excludes `models/`. On a dev checkout, regenerate them after changing
+models with:
+
+```bash
+.venv/bin/python tools/model_pipeline.py
+.venv/bin/python tools/quantize.py
+.venv/bin/python tools/export_assets.py
 ```
 
 Pins (same values in `tools/setup.sh` and `docker/Dockerfile`):
