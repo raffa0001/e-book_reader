@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +11,7 @@ import '../dictionary/saved_words_store.dart';
 import 'bookmarks_sheet.dart';
 import '../reader/reader_route.dart';
 import '../reader/reader_settings.dart';
+import '../settings/appearance.dart';
 import 'book_tile.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -18,12 +21,17 @@ class LibraryScreen extends StatefulWidget {
     required this.settings,
     required this.dictionaryService,
     required this.savedWords,
+    this.appearance,
   });
 
   final LibraryRepository repository;
   final ReaderSettingsStore settings;
   final DictionaryService dictionaryService;
   final SavedWordsStore savedWords;
+
+  /// App-wide brightness preference; null falls back to an in-memory store
+  /// (previews and tests).
+  final AppearanceStore? appearance;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -36,10 +44,48 @@ class _LibraryScreenState extends State<LibraryScreen> {
   int _completed = 0;
   int _total = 0;
 
+  late final AppearanceStore _appearance =
+      widget.appearance ?? AppearanceStore.memory();
+
+  @override
+  void initState() {
+    super.initState();
+    _appearance.addListener(_onAppearanceChanged);
+  }
+
+  void _onAppearanceChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   @override
   void dispose() {
+    _appearance.removeListener(_onAppearanceChanged);
     _search.dispose();
     super.dispose();
+  }
+
+  Future<void> _showAppearanceMenu() async {
+    final AppearanceMode? chosen = await showMenu<AppearanceMode>(
+      context: context,
+      items: <PopupMenuEntry<AppearanceMode>>[
+        for (final AppearanceMode mode in AppearanceMode.values)
+          PopupMenuItem<AppearanceMode>(
+            value: mode,
+            child: Text(
+              switch (mode) {
+                AppearanceMode.system => 'Follow system',
+                AppearanceMode.light => 'Light',
+                AppearanceMode.dark => 'Dark',
+              },
+            ),
+          ),
+      ],
+    );
+    if (chosen != null) {
+      await _appearance.update(AppearanceSettings(mode: chosen));
+    }
   }
 
   List<Book> _visibleBooks() {
@@ -172,6 +218,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
       appBar: AppBar(
         title: const Text('Library'),
         actions: <Widget>[
+          IconButton(
+            tooltip: 'Appearance',
+            icon: Icon(
+              switch (_appearance.value.mode) {
+                AppearanceMode.system => Icons.brightness_auto_outlined,
+                AppearanceMode.light => Icons.light_mode_outlined,
+                AppearanceMode.dark => Icons.dark_mode_outlined,
+              },
+            ),
+            onPressed: () => unawaited(_showAppearanceMenu()),
+          ),
           IconButton(
             tooltip: 'Bookmarks',
             icon: const Icon(Icons.bookmarks_outlined),

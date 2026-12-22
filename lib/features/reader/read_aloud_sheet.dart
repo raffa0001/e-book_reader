@@ -79,7 +79,9 @@ class ReadAloudSheet extends StatefulWidget {
 }
 
 class _ReadAloudSheetState extends State<ReadAloudSheet> {
-  ReadAloudEngine _engine = ReadAloudEngine.system;
+  // On-device (tiny-voca) voices are the default engine and the left segment;
+  // phone voices are the fallback on the right.
+  ReadAloudEngine _engine = ReadAloudEngine.onDevice;
 
   void _switchEngine(ReadAloudEngine engine) {
     if (engine == _engine) {
@@ -130,14 +132,14 @@ class _ReadAloudSheetState extends State<ReadAloudSheet> {
               SegmentedButton<ReadAloudEngine>(
                 segments: const <ButtonSegment<ReadAloudEngine>>[
                   ButtonSegment<ReadAloudEngine>(
-                    value: ReadAloudEngine.system,
-                    icon: Icon(Icons.volume_up_outlined),
-                    label: Text('Phone voices'),
-                  ),
-                  ButtonSegment<ReadAloudEngine>(
                     value: ReadAloudEngine.onDevice,
                     icon: Icon(Icons.auto_awesome_outlined),
                     label: Text('On-device voices'),
+                  ),
+                  ButtonSegment<ReadAloudEngine>(
+                    value: ReadAloudEngine.system,
+                    icon: Icon(Icons.volume_up_outlined),
+                    label: Text('Phone voices'),
                   ),
                 ],
                 selected: <ReadAloudEngine>{_engine},

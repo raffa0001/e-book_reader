@@ -5,6 +5,7 @@ import 'data/library_repository.dart';
 import 'features/dictionary/dictionary_service.dart';
 import 'features/dictionary/saved_words_store.dart';
 import 'features/reader/reader_settings.dart';
+import 'features/settings/appearance.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -13,10 +14,12 @@ Future<void> main() async {
     await repository.load();
     final ReaderSettingsStore settings = await ReaderSettingsStore.open();
     final SavedWordsStore savedWords = await SavedWordsStore.create();
+    final AppearanceStore appearance = await AppearanceStore.open();
     runApp(EbooksApp(
       repository: repository,
       settings: settings,
       savedWords: savedWords,
+      appearance: appearance,
       dictionaryService: DictionaryService(),
     ));
   } on Object catch (error, stackTrace) {

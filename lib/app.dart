@@ -5,23 +5,50 @@ import 'features/dictionary/dictionary_service.dart';
 import 'features/dictionary/saved_words_store.dart';
 import 'features/library/library_screen.dart';
 import 'features/reader/reader_settings.dart';
+import 'features/settings/appearance.dart';
 
 const Color _seed = Color(0xFF8B5E3C);
 
-class EbooksApp extends StatelessWidget {
+class EbooksApp extends StatefulWidget {
   EbooksApp({
     super.key,
     required this.repository,
     this.settings,
     DictionaryService? dictionaryService,
     SavedWordsStore? savedWords,
+    AppearanceStore? appearance,
   })  : dictionaryService = dictionaryService ?? DictionaryService(),
-        savedWords = savedWords ?? SavedWordsStore.memory();
+        savedWords = savedWords ?? SavedWordsStore.memory(),
+        appearance = appearance ?? AppearanceStore.memory();
 
   final LibraryRepository repository;
   final ReaderSettingsStore? settings;
   final DictionaryService dictionaryService;
   final SavedWordsStore savedWords;
+  final AppearanceStore appearance;
+
+  @override
+  State<EbooksApp> createState() => _EbooksAppState();
+}
+
+class _EbooksAppState extends State<EbooksApp> {
+  @override
+  void initState() {
+    super.initState();
+    widget.appearance.addListener(_onAppearanceChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.appearance.removeListener(_onAppearanceChanged);
+    super.dispose();
+  }
+
+  void _onAppearanceChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,11 +57,17 @@ class EbooksApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
+      themeMode: switch (widget.appearance.value.mode) {
+        AppearanceMode.system => ThemeMode.system,
+        AppearanceMode.light => ThemeMode.light,
+        AppearanceMode.dark => ThemeMode.dark,
+      },
       home: LibraryScreen(
-        repository: repository,
-        settings: settings ?? ReaderSettingsStore.memory(),
-        dictionaryService: dictionaryService,
-        savedWords: savedWords,
+        repository: widget.repository,
+        settings: widget.settings ?? ReaderSettingsStore.memory(),
+        dictionaryService: widget.dictionaryService,
+        savedWords: widget.savedWords,
+        appearance: widget.appearance,
       ),
     );
   }

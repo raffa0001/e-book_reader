@@ -59,8 +59,18 @@ void main() {
       expect(find.text('Read aloud'), findsOneWidget);
       expect(find.text('Phone voices'), findsOneWidget);
       expect(find.text('On-device voices'), findsOneWidget);
-      expect(find.byType(OnDeviceVoiceControls), findsNothing);
+      // On-device is the default engine and the left segment: its controls
+      // are up before any tap.
+      expect(find.byType(OnDeviceVoiceControls), findsOneWidget);
 
+      await tester.tap(find.text('Phone voices'));
+      await tester.pump();
+
+      expect(find.byType(OnDeviceVoiceControls), findsNothing);
+      expect(systemStops, 0);
+
+      // Switching back to on-device is the direction that stops system
+      // speech, so two narrations can never run at once.
       await tester.tap(find.text('On-device voices'));
       await tester.pump();
 

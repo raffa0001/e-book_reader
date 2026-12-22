@@ -167,6 +167,18 @@ enough on a given speaker is a listening judgement.
       "everything routes through English" layer (dictionary/TTS/highlight on
       translated text) remain future work.
 
+## Appearance & read-aloud defaults (2026-12-22)
+
+- [x] **App-wide dark mode**: an appearance toggle in the library app bar
+      (Follow system / Light / Dark), persisted in SharedPreferences.
+      `MaterialApp` receives light and dark themes built from the same seed
+      colour plus a `themeMode` from the store. The reader's content themes
+      (light/sepia/dark) stay independent — they colour the book, not the
+      chrome.
+- [x] **Read aloud opens on the on-device engine**: segment order is
+      On-device voices (left, default) then Phone voices (right); switching
+      either way still guarantees only one narration runs at a time.
+
 ## Phase 4 status (2026-12-22)
 
 - [x] **Two translation backends behind one interface** (`translation_engines.dart`):
