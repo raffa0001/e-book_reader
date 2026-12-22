@@ -178,6 +178,10 @@ enough on a given speaker is a listening judgement.
 - [x] **Read aloud opens on the on-device engine**: segment order is
       On-device voices (left, default) then Phone voices (right); switching
       either way still guarantees only one narration runs at a time.
+- [x] **Launcher icon**: unicorn-over-open-book mascot, white head in the
+      sepia palette. Drawn programmatically by `tools/make_icon.py`
+      (Pillow, 2048px master → five densities); adaptive icon (Android 8+)
+      plus legacy PNGs. Re-run the script after tweaking coordinates.
 
 ## Phase 4 status (2026-12-22)
 
