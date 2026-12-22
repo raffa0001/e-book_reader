@@ -221,14 +221,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
-  Future<void> _confirmDelete(Book book) async {
+  /// Two independent confirmations before [book] leaves the library; with
+  /// [files], the stored copy and cover go too.
+  Future<void> _confirmRemove(Book book, {bool files = false}) async {
+    final String action = files ? 'Delete' : 'Remove';
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
-        title: const Text('Remove book?'),
+        title: Text(files ? 'Delete stored files?' : 'Remove book?'),
         content: Text(
-          '"${book.title}" will be removed from the library. '
-          'No files are deleted.',
+          files
+              ? 'The stored copy and cover of "${book.title}" will be '
+                    'deleted from app storage. Your original file is not '
+                    'touched.'
+              : '"${book.title}" will be removed from the library. '
+                    'No files are deleted.',
         ),
         actions: <Widget>[
           TextButton(
@@ -237,7 +244,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove'),
+            child: Text(action),
           ),
         ],
       ),
@@ -248,15 +255,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (!mounted) {
       return;
     }
-    // Second, independent confirmation: removal is one tap away twice on
-    // purpose, so a stray swipe cannot eject a book.
     final bool? confirmedAgain = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
-        title: Text('Remove "${book.title}" for sure?'),
-        content: const Text(
-          'The stored copy stays in app storage, so importing the file again '
-          'brings the book back.',
+        title: Text(files ? 'Delete for sure?' : 'Remove for sure?'),
+        content: Text(
+          files
+              ? 'The stored copy will not come back unless you import the '
+                    'original file again.'
+              : 'The stored copy stays in app storage, so importing the '
+                    'file again brings the book back.',
         ),
         actions: <Widget>[
           TextButton(
@@ -265,7 +273,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove'),
+            child: Text(action),
           ),
         ],
       ),
@@ -273,8 +281,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (confirmedAgain != true) {
       return;
     }
-    await widget.repository.delete(book);
-    _message('Removed from the library.');
+    await widget.repository.delete(book, files: files);
+    _message(files ? 'Book and stored files deleted.' : 'Removed from the library.');
   }
 
   void _message(String text) {
@@ -384,7 +392,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       book: book,
                       cover: widget.repository.coverFor(book),
                       onTap: () => _open(book),
-                      onDelete: () => _confirmDelete(book),
+                      onRemove: () => _confirmRemove(book),
+                      onDeleteFiles: () =>
+                          _confirmRemove(book, files: true),
                     );
                   },
                 );

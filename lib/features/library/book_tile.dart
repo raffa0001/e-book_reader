@@ -9,14 +9,20 @@ class BookTile extends StatelessWidget {
     super.key,
     required this.book,
     required this.onTap,
-    required this.onDelete,
+    required this.onRemove,
+    required this.onDeleteFiles,
     this.cover,
   });
 
   final Book book;
   final File? cover;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+
+  /// Removes the entry from the library; stored files stay.
+  final VoidCallback onRemove;
+
+  /// Removes the entry and deletes the stored copy and cover.
+  final VoidCallback onDeleteFiles;
 
   @override
   Widget build(BuildContext context) {
@@ -27,23 +33,59 @@ class BookTile extends StatelessWidget {
       margin: EdgeInsets.zero,
       child: InkWell(
         onTap: onTap,
-        onLongPress: onDelete,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Expanded(
-              child: cover == null
-                  ? _CoverPlaceholder(book: book)
-                  : Image.file(
-                      cover!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (
-                        BuildContext context,
-                        Object error,
-                        StackTrace? stackTrace,
-                      ) =>
-                          _CoverPlaceholder(book: book),
+              child: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: cover == null
+                        ? _CoverPlaceholder(book: book)
+                        : Image.file(
+                            cover!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (
+                              BuildContext context,
+                              Object error,
+                              StackTrace? stackTrace,
+                            ) =>
+                                _CoverPlaceholder(book: book),
+                          ),
+                  ),
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: PopupMenuButton<String>(
+                      tooltip: 'Book actions',
+                      icon: Icon(
+                        Icons.more_vert,
+                        size: 20,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                      color: theme.colorScheme.surface,
+                      onSelected: (String value) {
+                        if (value == 'remove') {
+                          onRemove();
+                        } else if (value == 'delete') {
+                          onDeleteFiles();
+                        }
+                      },
+                      itemBuilder: (BuildContext context) =>
+                          const <PopupMenuEntry<String>>[
+                        PopupMenuItem<String>(
+                          value: 'remove',
+                          child: Text('Remove from library'),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'delete',
+                          child: Text('Delete stored files'),
+                        ),
+                      ],
                     ),
+                  ),
+                ],
+              ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),

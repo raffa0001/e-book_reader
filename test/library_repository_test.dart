@@ -144,6 +144,20 @@ void main() {
     expect(reopened.books, isEmpty);
   });
 
+  test('delete with files removes the stored copy and cover', () async {
+    await repository.importSources(
+      <ImportSource>[_epubSource(Uint8List.fromList(<int>[9, 9, 9]))],
+    );
+    final Book book = repository.books.single;
+    final File copy = repository.fileFor(book);
+    expect(copy.existsSync(), isTrue);
+
+    await repository.delete(book, files: true);
+
+    expect(repository.books, isEmpty);
+    expect(copy.existsSync(), isFalse);
+  });
+
   test('a corrupt index is quarantined instead of crashing', () async {
     final File index = File(p.join(temporary.path, 'library', 'index.json'));
     await index.parent.create(recursive: true);

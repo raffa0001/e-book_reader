@@ -184,10 +184,20 @@ class LibraryRepository extends ChangeNotifier {
     );
   }
 
-  /// Removes [book] from the library only: the stored copy and cover stay on
-  /// disk, so importing the same file again reuses their paths and nothing
-  /// here ever touches the reader's original files.
-  Future<void> delete(Book book) async {
+  /// Removes [book] from the library. With [files], also deletes the stored
+  /// copy and cover from app storage; the reader's original files are never
+  /// touched either way.
+  Future<void> delete(Book book, {bool files = false}) async {
+    if (files) {
+      final File file = fileFor(book);
+      if (file.existsSync()) {
+        await file.delete();
+      }
+      final File? cover = coverFor(book);
+      if (cover != null && cover.existsSync()) {
+        await cover.delete();
+      }
+    }
     _books.removeWhere((Book candidate) => candidate.id == book.id);
     await _persist();
   }
