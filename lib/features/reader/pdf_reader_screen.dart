@@ -8,6 +8,7 @@ import '../translation/translation_cache.dart';
 import '../translation/translation_sheet.dart';
 import '../../data/book.dart';
 import '../../data/library_repository.dart';
+import 'pdf_page_flip.dart';
 import 'reader_settings.dart';
 import 'reader_settings_sheet.dart';
 
@@ -16,6 +17,11 @@ import 'reader_settings_sheet.dart';
 /// Two layouts: snapping pages (pinch to zoom) and a continuous vertical strip
 /// with iOS-style fling physics so a quick swipe glides instead of stopping
 /// dead. `twoPages` renders a landscape spread of two pages at a time.
+///
+/// In the snapping-pages layout, button-driven page turns play a 3D page flip
+/// ([PdfPageFlip]): the turning page rotates around the spine edge with
+/// perspective while the next (or previous) page waits underneath. Swipes keep
+/// the viewer's native page slide, and pinch-to-zoom is untouched.
 class PdfReaderScreen extends StatefulWidget {
   const PdfReaderScreen({
     super.key,
@@ -42,6 +48,21 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
   int _pagesCount = 1;
   bool _usingTwoPages = false;
 
+  // Page-flip state for the snapping-pages layout. The overlay shows the
+  // page that rotates away (forward) or in (backward); the viewer underneath
+  // is jumped so the revealed page is already in place when the turn ends.
+  bool _flipActive = false;
+  bool _flipForward = true;
+  int _flipFrom = 0;
+  int _flipTarget = 0;
+  MemoryImage? _flipImageProvider;
+
+  /// Rendered page bytes keyed by page number, feeding [PdfPageFlip] and the
+  /// neighbour pre-warm. pdfx/pdfium decodes one page at a time on Android, so
+  /// renders are chained sequentially like in [PdfSpreadView].
+  final Map<int, Future<Uint8List?>> _flipImages = <int, Future<Uint8List?>>{};
+  Future<void> _flipChain = Future<void>.value();
+
   @override
   void initState() {
     super.initState();
@@ -60,6 +81,10 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     setState(() {
       _error = null;
       _document = null;
+      // A reopened or re-laid-out reader must not keep a stale flip overlay
+      // or a flip that references the disposed controller.
+      _flipActive = false;
+      _flipImageProvider = null;
     });
     try {
       final PdfDocument document = await PdfDocument.openFile(
@@ -110,6 +135,82 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     }
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 600), _persist);
+    _prewarmFlipPages(page);
+  }
+
+  /// Renders the pages around [page] in the background so a button-driven
+  /// flip usually finds its image ready instead of waiting on pdfium.
+  void _prewarmFlipPages(int page) {
+    if (_usingTwoPages) {
+      return;
+    }
+    if (widget.settings.value.pdfLayout != PdfLayout.pages) {
+      return;
+    }
+    if (page + 1 <= _pagesCount) {
+      unawaited(_flipImageFor(page + 1));
+    }
+    if (page - 1 >= 1) {
+      unawaited(_flipImageFor(page - 1));
+    }
+  }
+
+  /// Cached, sequentially rendered JPEG bytes of [number], matching the
+  /// resolution pdfx's own viewer draws so the overlay blends in seamlessly.
+  Future<Uint8List?> _flipImageFor(int number) {
+    final Future<Uint8List?>? cached = _flipImages[number];
+    if (cached != null) {
+      return cached;
+    }
+    final Future<Uint8List?> future = _flipChain.then(
+      (_) => _flipRenderNow(number),
+    );
+    _flipChain = future.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    _flipImages[number] = future;
+    _evictFlipImages();
+    return future;
+  }
+
+  Future<Uint8List?> _flipRenderNow(int number) async {
+    final PdfDocument? document = _document;
+    if (document == null) {
+      return null;
+    }
+    PdfPage? page;
+    try {
+      page = await document.getPage(number);
+      final PdfPageImage? image = await page.render(
+        width: page.width * 2,
+        height: page.height * 2,
+        format: PdfPageImageFormat.jpeg,
+        backgroundColor: '#ffffff',
+      );
+      return image?.bytes;
+    } on Object catch (error) {
+      debugPrint('Could not render PDF page $number for flip: $error');
+      return null;
+    } finally {
+      if (page != null) {
+        try {
+          await page.close();
+        } on Object {
+          // Already closed by the native side.
+        }
+      }
+    }
+  }
+
+  /// Keeps only the pages near the current one so the flip cache stays small.
+  void _evictFlipImages() {
+    if (_flipImages.length <= 6) {
+      return;
+    }
+    _flipImages.removeWhere(
+      (int key, Future<Uint8List?> value) => (key - _page).abs() > 2,
+    );
   }
 
   void _persist() {
@@ -135,7 +236,8 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
         final int spread = (controller.page?.round() ?? 0) + (forward ? 1 : -1);
         final int max = (_pagesCount / 2).ceil() - 1;
         controller.jumpToPage(spread.clamp(0, max));
-      } else {
+      } else if (widget.settings.value.pdfLayout == PdfLayout.continuous) {
+        // Continuous mode is a vertical strip; no flip, just jump.
         final PdfController? controller = _controller;
         if (controller == null) {
           return;
@@ -143,10 +245,87 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
         controller.jumpToPage(
           (_page + (forward ? 1 : -1)).clamp(1, _pagesCount),
         );
+      } else {
+        unawaited(_startFlip(forward));
       }
     } on Object catch (error) {
       _message('$error');
     }
+  }
+
+  /// Plays a [PdfPageFlip] turn from the current page to its neighbour.
+  ///
+  /// Forward: the viewer is jumped underneath first (hidden by the opaque
+  /// overlay) and the outgoing page rotates away around the left spine edge.
+  /// Backward: the viewer stays put while the incoming page unfolds in around
+  /// the right edge, and the jump happens once the overlay fully covers the
+  /// screen. If the page cannot be rendered, falls back to a plain jump.
+  Future<void> _startFlip(bool forward) async {
+    if (_flipActive) {
+      return;
+    }
+    final PdfController? controller = _controller;
+    if (controller == null) {
+      return;
+    }
+    final int from = _page;
+    final int to = (from + (forward ? 1 : -1)).clamp(1, _pagesCount);
+    if (to == from) {
+      return;
+    }
+    _flipActive = true;
+    _flipFrom = from;
+    _flipTarget = to;
+    final Uint8List? bytes = await _flipImageFor(forward ? from : to);
+    if (!mounted || _controller != controller) {
+      return;
+    }
+    if (bytes == null) {
+      _flipActive = false;
+      controller.jumpToPage(to);
+      return;
+    }
+    final MemoryImage provider = MemoryImage(bytes);
+    try {
+      // Decode before the overlay mounts so the first animated frame already
+      // shows the page instead of a blank flash.
+      await precacheImage(provider, context);
+    } on Object {
+      // Decoding failed; the Image widget will report it, keep going.
+    }
+    if (!mounted || _controller != controller) {
+      return;
+    }
+    if (forward) {
+      controller.jumpToPage(to);
+    }
+    setState(() {
+      _flipImageProvider = provider;
+      _flipForward = forward;
+    });
+  }
+
+  /// Ends a flip: for backward turns the viewer jumps to the incoming page
+  /// only if the reader has not been swiped elsewhere meanwhile.
+  void _onFlipFinished() {
+    if (!mounted) {
+      return;
+    }
+    final bool forward = _flipForward;
+    final int from = _flipFrom;
+    final int target = _flipTarget;
+    final PdfController? controller = _controller;
+    if (controller != null && !forward && _page == from) {
+      try {
+        controller.jumpToPage(target);
+      } on Object catch (error) {
+        _message('$error');
+      }
+    }
+    setState(() {
+      _flipImageProvider = null;
+    });
+    _flipActive = false;
   }
 
   void _showSettings() {
@@ -232,11 +411,37 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
       ),
       body: Column(
         children: <Widget>[
-          Expanded(child: _buildBody()),
+          Expanded(
+            child: Stack(
+              children: <Widget>[
+                _buildBody(),
+                if (_flipImageProvider != null)
+                  Positioned.fill(
+                    child: PdfPageFlip(
+                      image: _flipImageProvider!,
+                      forwardTurn: _flipForward,
+                      background: _surfaceColor,
+                      onFinished: _onFlipFinished,
+                    ),
+                  ),
+              ],
+            ),
+          ),
           _buildControls(),
         ],
       ),
     );
+  }
+
+  /// Page background for the current theme, shared by the viewer and the
+  /// flip overlay so they blend at the start and end of a turn.
+  Color get _surfaceColor {
+    final ReaderSettings settings = widget.settings.value;
+    return settings.theme == ReaderTheme.dark
+        ? const Color(0xFF121212)
+        : settings.theme == ReaderTheme.sepia
+        ? const Color(0xFFF4ECD8)
+        : const Color(0xFFFAFAFA);
   }
 
   Widget _buildBody() {
@@ -280,11 +485,6 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     if (controller == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    final Color surface = settings.theme == ReaderTheme.dark
-        ? const Color(0xFF121212)
-        : settings.theme == ReaderTheme.sepia
-        ? const Color(0xFFF4ECD8)
-        : const Color(0xFFFAFAFA);
     final bool continuous = settings.pdfLayout == PdfLayout.continuous;
     return PdfView(
       controller: controller,
@@ -296,7 +496,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
       physics: continuous
           ? const BouncingScrollPhysics()
           : const PageScrollPhysics(),
-      backgroundDecoration: BoxDecoration(color: surface),
+      backgroundDecoration: BoxDecoration(color: _surfaceColor),
     );
   }
 
@@ -317,6 +517,11 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
               icon: const Icon(Icons.arrow_back),
               onPressed: () => _turnPage(false),
             ),
+            if (_pagesCount > 0)
+              Text(
+                '${((_page * 100) / _pagesCount).round().clamp(0, 100)}%',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
             IconButton(
               tooltip: 'Next page',
               icon: const Icon(Icons.arrow_forward),

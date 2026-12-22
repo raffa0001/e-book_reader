@@ -26,6 +26,7 @@ class ReaderSettings {
     this.ttsVoiceLanguage,
     this.ttsVoiceLocale,
     this.narrationFollow = true,
+    this.narrationAutoAdvance = true,
     this.tinyVocaVoice = 0,
     this.tinyVocaSpeed = 1.0,
   });
@@ -43,6 +44,10 @@ class ReaderSettings {
   final String? ttsVoiceLanguage;
   final String? ttsVoiceLocale;
   final bool narrationFollow;
+
+  /// When on-device narration finishes a page, turn to the next page and
+  /// keep reading (biyori's ask); off means narration stops at page end.
+  final bool narrationAutoAdvance;
   final int tinyVocaVoice;
   final double tinyVocaSpeed;
 
@@ -58,6 +63,7 @@ class ReaderSettings {
     String? ttsVoiceLanguage,
     String? ttsVoiceLocale,
     bool? narrationFollow,
+    bool? narrationAutoAdvance,
     int? tinyVocaVoice,
     double? tinyVocaSpeed,
   }) {
@@ -73,6 +79,8 @@ class ReaderSettings {
       ttsVoiceLanguage: ttsVoiceLanguage ?? this.ttsVoiceLanguage,
       ttsVoiceLocale: ttsVoiceLocale ?? this.ttsVoiceLocale,
       narrationFollow: narrationFollow ?? this.narrationFollow,
+      narrationAutoAdvance:
+          narrationAutoAdvance ?? this.narrationAutoAdvance,
       tinyVocaVoice: tinyVocaVoice ?? this.tinyVocaVoice,
       tinyVocaSpeed: tinyVocaSpeed ?? this.tinyVocaSpeed,
     );
@@ -90,6 +98,7 @@ class ReaderSettings {
     'ttsVoiceLanguage': ttsVoiceLanguage,
     'ttsVoiceLocale': ttsVoiceLocale,
     'narrationFollow': narrationFollow,
+    'narrationAutoAdvance': narrationAutoAdvance,
     'tinyVocaVoice': tinyVocaVoice,
     'tinyVocaSpeed': tinyVocaSpeed,
   };
@@ -119,6 +128,9 @@ class ReaderSettings {
       ttsVoiceLocale: json['ttsVoiceLocale'] as String?,
       narrationFollow: json['narrationFollow'] is bool
           ? json['narrationFollow'] as bool
+          : true,
+      narrationAutoAdvance: json['narrationAutoAdvance'] is bool
+          ? json['narrationAutoAdvance'] as bool
           : true,
       tinyVocaVoice: json['tinyVocaVoice'] is int
           ? (json['tinyVocaVoice'] as int).clamp(0, 1)

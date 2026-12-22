@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/book.dart';
 import '../../data/library_repository.dart';
+import '../dictionary/dictionary_service.dart';
 import '../reader/reader_route.dart';
 import '../reader/reader_settings.dart';
 
@@ -14,10 +15,12 @@ class BookmarksSheet extends StatelessWidget {
     super.key,
     required this.repository,
     required this.settings,
+    required this.dictionaryService,
   });
 
   final LibraryRepository repository;
   final ReaderSettingsStore settings;
+  final DictionaryService dictionaryService;
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +93,7 @@ class BookmarksSheet extends StatelessWidget {
                               ),
                               repository: repository,
                               settings: settings,
+                              dictionaryService: dictionaryService,
                             ),
                           ),
                         );

@@ -167,6 +167,40 @@ enough on a given speaker is a listening judgement.
       "everything routes through English" layer (dictionary/TTS/highlight on
       translated text) remain future work.
 
+## Biyori feedback round (2026-12-22)
+
+Feedback from the app's tester (biyori), addressed in one round:
+
+- [x] **Select text in the EPUB reader opens a native context menu** with
+      Copy / Meaning / Read from here (Readium's `configureSelectionActions`;
+      on Android custom actions replace the system menu, so Copy is offered
+      explicitly).
+- [x] **"Meaning" opens a word popup** — part-of-speech blocks, definitions,
+      an example, and tiny-voca pronunciation (`word_meaning_sheet.dart`,
+      same service path as the dictionary screen).
+- [x] **"Read from here" starts narration at the selected word** (chapter
+      text sliced from the word's first occurrence) and opens the read-aloud
+      sheet so controls and highlight follow the session.
+- [x] **Auto-advance page**: when on-device narration finishes a page it
+      turns to the next and keeps reading; end of book stops it. Toggle lives
+      in the read-aloud sheet (`ReaderSettings.narrationAutoAdvance`, default
+      on).
+- [x] **Sentence skip** (previous/next) on the on-device controls; the
+      controller tracks sentence word boundaries and seeks the player.
+- [x] **Progress percentage** in both readers' bottom control bars (EPUB from
+      Readium's totalProgression, PDF from page/pageCount).
+- [x] **3D page turn for PDF** (`pdf_page_flip.dart`): the turning page
+      rotates around the spine edge with perspective while the neighbour page
+      waits underneath; button-driven turns in the snapping-pages layout,
+      pre-warmed renders, swipes/zoom untouched.
+- [ ] **3D page turn for EPUB: not achievable with the current plugin stack.**
+      Research (flutter_readium 0.10.1 + Readium toolkit 3.4.0): swipes live
+      inside the native WebView with no hook; the toolkit's "animated turns"
+      are plain slides, not curls; button-driven turns already animate.
+      Options if the effect becomes a hard requirement: a decorative overlay
+      curl on page change (M, cosmetic only), or forking toolkit+plugin for a
+      real PageTransformer curl (L, two forks). Not undertaken.
+
 ## Appearance & read-aloud defaults (2026-12-22)
 
 - [x] **App-wide dark mode**: an appearance toggle in the library app bar

@@ -38,6 +38,8 @@ class ReadAloudSheet extends StatefulWidget {
     required this.onSelectVoice,
     required this.onSystemSpeedChanged,
     required this.onFollowChanged,
+    required this.autoAdvance,
+    required this.onAutoAdvanceChanged,
     required this.narration,
     required this.text,
     required this.tinyVoice,
@@ -65,6 +67,11 @@ class ReadAloudSheet extends StatefulWidget {
   final Future<void> Function(ReaderTTSVoice voice) onSelectVoice;
   final Future<void> Function(double speed) onSystemSpeedChanged;
   final Future<void> Function(bool follow) onFollowChanged;
+
+  /// On-device narration finishing a page turns to the next and keeps
+  /// reading; persisted in [ReaderSettings.narrationAutoAdvance].
+  final bool autoAdvance;
+  final void Function(bool) onAutoAdvanceChanged;
 
   final NarrationController narration;
   final String text;
@@ -149,6 +156,17 @@ class _ReadAloudSheetState extends State<ReadAloudSheet> {
                   }
                 },
               ),
+              if (_engine != ReadAloudEngine.system)
+                SwitchListTile(
+                  value: widget.autoAdvance,
+                  onChanged: widget.onAutoAdvanceChanged,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Auto-advance page'),
+                  subtitle: const Text(
+                    'When the voice finishes a page, turn to the next one '
+                    'and keep reading.',
+                  ),
+                ),
               const SizedBox(height: 12),
               Expanded(
                 child: _engine == ReadAloudEngine.system

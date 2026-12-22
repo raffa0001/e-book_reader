@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/book.dart';
 import '../../data/library_repository.dart';
+import '../dictionary/dictionary_service.dart';
 import 'epub_reader_screen.dart';
 import 'pdf_reader_screen.dart';
 import 'reader_settings.dart';
@@ -15,11 +16,13 @@ class ReaderRoute extends StatelessWidget {
     required this.book,
     required this.repository,
     required this.settings,
+    required this.dictionaryService,
   });
 
   final Book book;
   final LibraryRepository repository;
   final ReaderSettingsStore settings;
+  final DictionaryService dictionaryService;
 
   @override
   Widget build(BuildContext context) {
@@ -29,6 +32,7 @@ class ReaderRoute extends StatelessWidget {
           book: book,
           repository: repository,
           settings: settings,
+          dictionaryService: dictionaryService,
         );
       case BookFormat.pdf:
         return PdfReaderScreen(

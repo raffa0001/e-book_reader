@@ -55,13 +55,21 @@ class NarrationController {
     const NarrationSnapshot(status: NarrationStatus.idle),
   );
 
+  /// Invoked when playback reaches the end of the utterance naturally
+  /// (not after [stop]), so the reader can auto-advance the page.
+  void Function()? onCompleted;
+
   final LinkedHashMap<String, Uint8List> _cache =
       LinkedHashMap<String, Uint8List>();
   static const int _cacheLimit = 24;
   StreamSubscription<Duration>? _positionSubscription;
+  StreamSubscription<void>? _completionSubscription;
   List<SpokenWord> _words = <SpokenWord>[];
   int _current = -1;
   bool _disposed = false;
+
+  /// Word index at which each sentence of the current utterance starts.
+  List<int> _sentenceStarts = <int>[];
 
   Future<void> speak(
     String text, {
@@ -80,7 +88,10 @@ class NarrationController {
       Uint8List? wav = _cache[key];
       List<SpokenWord> words = <SpokenWord>[];
       if (wav == null) {
-        final List<PhonemeInput> inputs = await _chunks(phonemizer, text);
+        final ({List<PhonemeInput> chunks, List<int> sentenceWordCounts}) built =
+            await _chunks(phonemizer, text);
+        final List<PhonemeInput> inputs = built.chunks;
+        _sentenceStarts = sentenceStarts(built.sentenceWordCounts);
         final BytesBuilder audio = BytesBuilder(copy: false);
         final List<SpokenWord> timings = <SpokenWord>[];
         double offset = 0;
@@ -118,6 +129,10 @@ class NarrationController {
         }
       } else {
         words = _cachedWords[key] ?? <SpokenWord>[];
+        // Cached utterances still need sentence bounds for skipping.
+        _sentenceStarts = sentenceStarts(
+          _sentenceCounts(phonemizer, text),
+        );
       }
 
       if (_disposed) return;
@@ -125,6 +140,12 @@ class NarrationController {
       _current = -1;
       _positionSubscription?.cancel();
       _positionSubscription = _player.onPositionChanged.listen(_onPosition);
+      _completionSubscription?.cancel();
+      _completionSubscription = _player.onPlayerComplete.listen((_) {
+        if (_disposed) return;
+        _publish(NarrationStatus.idle);
+        onCompleted?.call();
+      });
       await _player.play(BytesSource(wav));
       if (!_disposed) _publish(NarrationStatus.playing);
     } on Object catch (error) {
@@ -173,12 +194,20 @@ class NarrationController {
 
   /// Split prose into model-sized chunks. The model allows 512 tokens; 320
   /// leaves room for BOS/EOS and avoids its quality dropping at the limit.
-  Future<List<PhonemeInput>> _chunks(Phonemizer phonemizer, String text) async {
+  ///
+  /// Also reports how many spoken words each sentence contributed, so the
+  /// UI can skip sentence by sentence.
+  Future<({List<PhonemeInput> chunks, List<int> sentenceWordCounts})> _chunks(
+    Phonemizer phonemizer,
+    String text,
+  ) async {
     final List<PhonemeInput> out = <PhonemeInput>[];
+    final List<int> counts = <int>[];
     final List<String> sentences = _sentences(text);
     PhonemeInput current = const PhonemeInput(ids: <int>[], stress: <int>[]);
     for (final String sentence in sentences) {
       final PhonemeInput input = phonemizer.phonemize(sentence);
+      counts.add(input.words.length);
       // Yield between sentences so a long passage never blocks rendering.
       await Future<void>.delayed(Duration.zero);
       // A sentence already within budget is its own chunk: it keeps natural
@@ -210,7 +239,61 @@ class NarrationController {
       }
     }
     if (current.ids.isNotEmpty) out.add(current);
-    return out;
+    return (chunks: out, sentenceWordCounts: counts);
+  }
+
+  /// Word counts per sentence without synthesizing (cached-utterance path).
+  List<int> _sentenceCounts(Phonemizer phonemizer, String text) {
+    return <int>[
+      for (final String sentence in _sentences(text))
+        phonemizer.phonemize(sentence).words.length,
+    ];
+  }
+
+  /// Cumulative word indices at which each sentence starts.
+  static List<int> sentenceStarts(List<int> counts) {
+    final List<int> starts = <int>[];
+    int total = 0;
+    for (final int count in counts) {
+      starts.add(total);
+      total += count;
+    }
+    return starts;
+  }
+
+  /// Number of sentences in the current utterance.
+  int get sentenceCount => _sentenceStarts.length;
+
+  int _sentenceAt(int wordIndex) {
+    int index = 0;
+    for (int i = 0; i < _sentenceStarts.length; i++) {
+      if (_sentenceStarts[i] <= wordIndex) {
+        index = i;
+      }
+    }
+    return index;
+  }
+
+  /// Jump playback to the sentence [delta] sentences away from the one
+  /// being spoken; forward past the last sentence stops playback.
+  Future<void> skipSentence(int delta) async {
+    if (_words.isEmpty || _sentenceStarts.isEmpty) {
+      return;
+    }
+    final int from = _sentenceAt(_current < 0 ? 0 : _current);
+    final int target = (from + delta).clamp(0, _sentenceStarts.length - 1);
+    if (target == from) {
+      if (delta > 0) {
+        await stop();
+      }
+      return;
+    }
+    final SpokenWord word = _words[_sentenceStarts[target]];
+    await _player.seek(Duration(milliseconds: (word.start * 1000).round()));
+    _current = _sentenceStarts[target];
+    if (!_disposed) {
+      _publish(NarrationStatus.playing);
+    }
   }
 
   /// Dart's RegExp has no lookbehind, so split after sentence marks by hand.
@@ -315,6 +398,8 @@ class NarrationController {
   Future<void> stop() async {
     await _positionSubscription?.cancel();
     _positionSubscription = null;
+    await _completionSubscription?.cancel();
+    _completionSubscription = null;
     await _player.stop();
     _words = <SpokenWord>[];
     _current = -1;

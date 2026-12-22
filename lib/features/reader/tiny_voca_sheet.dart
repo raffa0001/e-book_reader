@@ -45,9 +45,12 @@ class _OnDeviceVoiceControlsState extends State<OnDeviceVoiceControls> {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
+    // Scrollable: the sheet's on-device area is height-bounded and the
+    // controls + highlight strip must never overflow on small surfaces.
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
         Text(
           'tiny-voca runs entirely on this device, with two real voices '
           'independent of the phone\'s speech packs.',
@@ -132,9 +135,17 @@ class _OnDeviceVoiceControlsState extends State<OnDeviceVoiceControls> {
             final bool playing = snapshot.status == NarrationStatus.playing;
             final bool paused = snapshot.status == NarrationStatus.paused;
             final bool busy = snapshot.status == NarrationStatus.preparing;
+            final bool canSkip = !busy && snapshot.words.isNotEmpty;
             return Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: <Widget>[
+                IconButton(
+                  tooltip: 'Previous sentence',
+                  icon: const Icon(Icons.skip_previous),
+                  onPressed: canSkip
+                      ? () => unawaited(widget.controller.skipSentence(-1))
+                      : null,
+                ),
                 IconButton(
                   tooltip: 'Play from the current page',
                   icon: const Icon(Icons.play_arrow),
@@ -162,6 +173,13 @@ class _OnDeviceVoiceControlsState extends State<OnDeviceVoiceControls> {
                   onPressed: snapshot.status == NarrationStatus.idle
                       ? null
                       : () => unawaited(widget.controller.stop()),
+                ),
+                IconButton(
+                  tooltip: 'Next sentence',
+                  icon: const Icon(Icons.skip_next),
+                  onPressed: canSkip
+                      ? () => unawaited(widget.controller.skipSentence(1))
+                      : null,
                 ),
               ],
             );
@@ -233,7 +251,8 @@ class _OnDeviceVoiceControlsState extends State<OnDeviceVoiceControls> {
             );
           },
         ),
-      ],
+        ],
+      ),
     );
   }
 

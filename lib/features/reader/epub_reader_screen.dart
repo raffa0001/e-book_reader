@@ -3,11 +3,15 @@ import 'dart:io';
 
 // Readium defines its own EpubLayout; ours is a UI preference with the same
 // name, so hide the plugin type in this file.
+import 'package:flutter/services.dart';
 import 'package:flutter_readium/flutter_readium.dart' hide EpubLayout;
 import 'package:material_ui/material_ui.dart';
 
 import '../audio/tiny_voca/narration_controller.dart';
 import '../audio/tiny_voca/synthesis.dart';
+import '../dictionary/dictionary_service.dart';
+import 'edge_pull_page_turn.dart';
+import '../dictionary/word_meaning_sheet.dart';
 import '../translation/translation_cache.dart';
 import '../translation/translation_sheet.dart';
 import '../../data/book.dart';
@@ -27,11 +31,13 @@ class EpubReaderScreen extends StatefulWidget {
     required this.book,
     required this.repository,
     required this.settings,
+    required this.dictionaryService,
   });
 
   final Book book;
   final LibraryRepository repository;
   final ReaderSettingsStore settings;
+  final DictionaryService dictionaryService;
 
   @override
   State<EpubReaderScreen> createState() => _EpubReaderScreenState();
@@ -53,9 +59,25 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   TimebasedState _ttsState = TimebasedState.none;
   List<ReaderTTSVoice> _voices = const <ReaderTTSVoice>[];
 
+  /// Text the "Read from here" action prepared for the sheet; consumed once
+  /// so the sheet's Play button resumes the same session instead of the
+  /// whole chapter.
+  String? _pendingReadText;
+
+  /// Last text handed to on-device narration, so auto-advance can detect the
+  /// end of the book (turning the last page yields the same text again).
+  String? _lastSpokenText;
+
+  static const List<SelectionAction> _selectionActions = <SelectionAction>[
+    SelectionAction(id: 'copy', title: 'Copy'),
+    SelectionAction(id: 'define', title: 'Meaning'),
+    SelectionAction(id: 'read-from', title: 'Read from here'),
+  ];
+
   @override
   void initState() {
     super.initState();
+    _narration.onCompleted = _onNarrationCompleted;
     widget.settings.addListener(_onSettingsChanged);
     _ttsSubscription = _readium.onTimebasedPlayerStateChanged.listen((
       ReadiumTimebasedState state,
@@ -163,6 +185,9 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
 
   void _onLocator(Locator locator) {
     _lastLocator = locator;
+    if (mounted) {
+      setState(() {});
+    }
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 900), _persist);
   }
@@ -316,6 +341,85 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     );
   }
 
+  /// Native selection-menu actions (Copy replaces the system menu on Android
+  /// once custom actions are configured, so it is offered explicitly).
+  void _onSelectionAction(SelectionActionEvent event) {
+    final String? selected = event.selectedText?.trim();
+    switch (event.actionId) {
+      case 'copy':
+        if (selected != null && selected.isNotEmpty) {
+          unawaited(Clipboard.setData(ClipboardData(text: selected)));
+        }
+      case 'define':
+        if (selected != null && selected.isNotEmpty) {
+          _showWordMeaning(selected);
+        }
+      case 'read-from':
+        if (selected != null && selected.isNotEmpty) {
+          unawaited(_readFrom(selected));
+        }
+    }
+  }
+
+  void _showWordMeaning(String word) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext context) => WordMeaningSheet(
+        word: word,
+        service: widget.dictionaryService,
+      ),
+    );
+  }
+
+  /// Starts on-device narration at [word] within the current chapter and
+  /// opens the sheet so controls and the highlight strip follow along.
+  Future<void> _readFrom(String word) async {
+    final String chapter = await _loadNarrationText();
+    final int index = _indexOfWord(chapter, word);
+    if (index < 0) {
+      _message('"$word" is not on this page.');
+      return;
+    }
+    final String fromWord = chapter.substring(index);
+    _pendingReadText = fromWord;
+    await _speakOnDevice(fromWord);
+    if (mounted) {
+      unawaited(_showReadAloud());
+    }
+  }
+
+  Future<void> _speakOnDevice(String text) async {
+    final ReaderSettings settings = widget.settings.value;
+    final TinyVocaVoice voice = TinyVocaVoice.values[
+        settings.tinyVocaVoice.clamp(0, TinyVocaVoice.values.length - 1)];
+    _lastSpokenText = text;
+    await _narration.speak(text, voice: voice, speed: settings.tinyVocaSpeed);
+  }
+
+  /// First case-insensitive occurrence of [word] as a standalone run.
+  static int _indexOfWord(String text, String word) {
+    final String haystack = text.toLowerCase();
+    final String needle = word.toLowerCase();
+    return haystack.indexOf(needle);
+  }
+
+  /// On-device narration reached the end of its text: with auto-advance on,
+  /// turn the page and keep reading until the book ends or the setting is
+  /// turned off.
+  Future<void> _onNarrationCompleted() async {
+    final ReaderSettings settings = widget.settings.value;
+    if (!settings.narrationAutoAdvance) {
+      return;
+    }
+    await _readium.goForward();
+    final String next = await _loadNarrationText();
+    if (next.trim().isEmpty || next == _lastSpokenText) {
+      return; // end of the book
+    }
+    await _speakOnDevice(next);
+  }
+
   /// Opens the single read-aloud sheet without starting playback: the user
   /// picks an engine and voice, then presses Play when ready.
   Future<void> _showReadAloud() async {
@@ -324,7 +428,8 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
         _publication?.metadata.languages ?? const <String>[];
     final TinyVocaVoice voice = TinyVocaVoice.values[
         settings.tinyVocaVoice.clamp(0, TinyVocaVoice.values.length - 1)];
-    final String text = await _loadNarrationText();
+    final String text = _pendingReadText ?? await _loadNarrationText();
+    _pendingReadText = null;
     if (!mounted) {
       return;
     }
@@ -357,6 +462,12 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
         onTinyVoiceChanged: _setTinyVocaVoice,
         onTinySpeedChanged: _setTinyVocaSpeed,
         onError: _message,
+        autoAdvance: settings.narrationAutoAdvance,
+        onAutoAdvanceChanged: (bool value) => unawaited(
+          widget.settings.update(
+            widget.settings.value.copyWith(narrationAutoAdvance: value),
+          ),
+        ),
       ),
     );
   }
@@ -544,14 +655,33 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     if (publication == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return ReadiumReaderWidget(
-      publication: publication,
-      initialLocator: _initialLocator,
-      loadingWidget: const Center(child: CircularProgressIndicator()),
+    // Edge zones above the native reader: pulling from a screen edge shows a
+    // 2D page peel following the finger and turns the page on release.
+    return Stack(
+      children: <Widget>[
+        ReadiumReaderWidget(
+          publication: publication,
+          initialLocator: _initialLocator,
+          selectionActions: _selectionActions,
+          onSelectionAction: _onSelectionAction,
+          loadingWidget: const Center(child: CircularProgressIndicator()),
+        ),
+        EdgePullZone(
+          side: EdgeSide.right,
+          onTurn: () => unawaited(_turnPage(true)),
+        ),
+        EdgePullZone(
+          side: EdgeSide.left,
+          onTurn: () => unawaited(_turnPage(false)),
+        ),
+      ],
     );
   }
 
   Widget _buildControls() {
+    final double? progression =
+        _lastLocator?.locations?.totalProgression ??
+        _lastLocator?.locations?.progression;
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
@@ -568,6 +698,11 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
               icon: const Icon(Icons.arrow_back),
               onPressed: () => unawaited(_turnPage(false)),
             ),
+            if (progression != null)
+              Text(
+                '${(progression * 100).round().clamp(0, 100)}%',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
             IconButton(
               tooltip: 'Next page',
               icon: const Icon(Icons.arrow_forward),

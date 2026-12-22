@@ -50,6 +50,8 @@ void main() {
               onTinyVoiceChanged: (TinyVocaVoice voice) async {},
               onTinySpeedChanged: (double speed) async {},
               onError: (_) {},
+              autoAdvance: true,
+              onAutoAdvanceChanged: (_) {},
             ),
           ),
         ),

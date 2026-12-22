@@ -207,6 +207,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           book: book,
           repository: widget.repository,
           settings: widget.settings,
+          dictionaryService: widget.dictionaryService,
         ),
       ),
     );
@@ -268,6 +269,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               builder: (BuildContext context) => BookmarksSheet(
                 repository: widget.repository,
                 settings: widget.settings,
+                dictionaryService: widget.dictionaryService,
               ),
             ),
           ),
