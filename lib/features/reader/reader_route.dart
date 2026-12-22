@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/book.dart';
 import '../../data/library_repository.dart';
 import '../dictionary/dictionary_service.dart';
+import 'curl/curl_reader_screen.dart';
 import 'epub_reader_screen.dart';
 import 'pdf_reader_screen.dart';
 import 'reader_settings.dart';
@@ -28,6 +29,13 @@ class ReaderRoute extends StatelessWidget {
   Widget build(BuildContext context) {
     switch (book.format) {
       case BookFormat.epub:
+        if (settings.value.curlReader) {
+          return CurlReaderScreen(
+            book: book,
+            repository: repository,
+            settings: settings,
+          );
+        }
         return EpubReaderScreen(
           book: book,
           repository: repository,

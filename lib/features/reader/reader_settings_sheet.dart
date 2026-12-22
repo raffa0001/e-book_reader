@@ -42,6 +42,16 @@ class ReaderSettingsSheet extends StatelessWidget {
             Text('Reading settings', style: theme.textTheme.titleLarge),
             const SizedBox(height: 20),
             if (isEpub) ...<Widget>[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Page-fold reader (experimental)'),
+                subtitle: const Text(
+                  'Real page turning with the next page visible. '
+                  'No selection or read-aloud yet. Reopen the book to apply.',
+                ),
+                value: settings.curlReader,
+                onChanged: (bool v) => _set(settings.copyWith(curlReader: v)),
+              ),
               _Label('Layout'),
               SegmentedButton<EpubLayout>(
                 segments: const <ButtonSegment<EpubLayout>>[

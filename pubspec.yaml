@@ -50,6 +50,7 @@ dependencies:
   shared_preferences: ^2.5.6
   drift: ^2.35.4
   epub_pro: ^5.6.0
+  html: ^0.15.6
   flutter_readium: ^0.10.1
 
 dev_dependencies:

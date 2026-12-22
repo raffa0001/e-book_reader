@@ -29,6 +29,7 @@ class ReaderSettings {
     this.narrationAutoAdvance = true,
     this.tinyVocaVoice = 0,
     this.tinyVocaSpeed = 1.0,
+    this.curlReader = false,
   });
 
   static const ReaderSettings defaults = ReaderSettings();
@@ -51,6 +52,10 @@ class ReaderSettings {
   final int tinyVocaVoice;
   final double tinyVocaSpeed;
 
+  /// Opens EPUBs in the experimental Flutter-drawn pager with a real page
+  /// fold, instead of Readium.
+  final bool curlReader;
+
   ReaderSettings copyWith({
     EpubLayout? epubLayout,
     PageColumns? columns,
@@ -66,6 +71,7 @@ class ReaderSettings {
     bool? narrationAutoAdvance,
     int? tinyVocaVoice,
     double? tinyVocaSpeed,
+    bool? curlReader,
   }) {
     return ReaderSettings(
       epubLayout: epubLayout ?? this.epubLayout,
@@ -79,10 +85,10 @@ class ReaderSettings {
       ttsVoiceLanguage: ttsVoiceLanguage ?? this.ttsVoiceLanguage,
       ttsVoiceLocale: ttsVoiceLocale ?? this.ttsVoiceLocale,
       narrationFollow: narrationFollow ?? this.narrationFollow,
-      narrationAutoAdvance:
-          narrationAutoAdvance ?? this.narrationAutoAdvance,
+      narrationAutoAdvance: narrationAutoAdvance ?? this.narrationAutoAdvance,
       tinyVocaVoice: tinyVocaVoice ?? this.tinyVocaVoice,
       tinyVocaSpeed: tinyVocaSpeed ?? this.tinyVocaSpeed,
+      curlReader: curlReader ?? this.curlReader,
     );
   }
 
@@ -101,6 +107,7 @@ class ReaderSettings {
     'narrationAutoAdvance': narrationAutoAdvance,
     'tinyVocaVoice': tinyVocaVoice,
     'tinyVocaSpeed': tinyVocaSpeed,
+    'curlReader': curlReader,
   };
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
@@ -136,6 +143,9 @@ class ReaderSettings {
           ? (json['tinyVocaVoice'] as int).clamp(0, 1)
           : 0,
       tinyVocaSpeed: number('tinyVocaSpeed', 1.0).clamp(0.7, 1.5),
+      curlReader: json['curlReader'] is bool
+          ? json['curlReader'] as bool
+          : false,
     );
   }
 

@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../audio/tiny_voca/narration_controller.dart';
 import '../audio/tiny_voca/synthesis.dart';
 import '../dictionary/dictionary_service.dart';
-import 'edge_pull_page_turn.dart';
+import 'page_drag_curl.dart';
 import '../dictionary/word_meaning_sheet.dart';
 import '../translation/translation_cache.dart';
 import '../translation/translation_sheet.dart';
@@ -73,6 +73,8 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   int _curtainTrigger = 0;
   bool _curtainForward = true;
   double? _lastProgression;
+  DateTime? _lastDragEnd;
+  bool _dragging = false;
 
   static const List<SelectionAction> _selectionActions = <SelectionAction>[
     SelectionAction(id: 'copy', title: 'Copy'),
@@ -107,9 +109,11 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     if (!stored.existsSync()) {
       // An entry whose stored copy is gone (deleted files, moved storage)
       // would otherwise surface as a raw Readium access exception.
-      setState(() => _error =
-          'The stored copy of this book is missing (it was deleted or moved). '
-          'Re-import the file, or remove this entry from the library.');
+      setState(
+        () => _error =
+            'The stored copy of this book is missing (it was deleted or moved). '
+            'Re-import the file, or remove this entry from the library.',
+      );
       return;
     }
     try {
@@ -207,7 +211,10 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     if (progression != null &&
         previous != null &&
         progression != previous &&
-        widget.settings.value.epubLayout == EpubLayout.paginated) {
+        widget.settings.value.epubLayout == EpubLayout.paginated &&
+        !_dragging &&
+        (_lastDragEnd == null ||
+            DateTime.now().difference(_lastDragEnd!).inMilliseconds > 400)) {
       setState(() {
         _curtainTrigger++;
         _curtainForward = progression > previous;
@@ -393,10 +400,8 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (BuildContext context) => WordMeaningSheet(
-        word: word,
-        service: widget.dictionaryService,
-      ),
+      builder: (BuildContext context) =>
+          WordMeaningSheet(word: word, service: widget.dictionaryService),
     );
   }
 
@@ -419,8 +424,11 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
 
   Future<void> _speakOnDevice(String text) async {
     final ReaderSettings settings = widget.settings.value;
-    final TinyVocaVoice voice = TinyVocaVoice.values[
-        settings.tinyVocaVoice.clamp(0, TinyVocaVoice.values.length - 1)];
+    final TinyVocaVoice voice =
+        TinyVocaVoice.values[settings.tinyVocaVoice.clamp(
+          0,
+          TinyVocaVoice.values.length - 1,
+        )];
     _lastSpokenText = text;
     await _narration.speak(text, voice: voice, speed: settings.tinyVocaSpeed);
   }
@@ -454,8 +462,11 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     final ReaderSettings settings = widget.settings.value;
     final List<String> languages =
         _publication?.metadata.languages ?? const <String>[];
-    final TinyVocaVoice voice = TinyVocaVoice.values[
-        settings.tinyVocaVoice.clamp(0, TinyVocaVoice.values.length - 1)];
+    final TinyVocaVoice voice =
+        TinyVocaVoice.values[settings.tinyVocaVoice.clamp(
+          0,
+          TinyVocaVoice.values.length - 1,
+        )];
     final String text = _pendingReadText ?? await _loadNarrationText();
     _pendingReadText = null;
     if (!mounted) {
@@ -534,7 +545,11 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
 
   static String _plainText(String html) {
     String text = html.replaceAll(
-      RegExp(r'<(script|style)[^>]*>.*?</\1>', caseSensitive: false, dotAll: true),
+      RegExp(
+        r'<(script|style)[^>]*>.*?</\1>',
+        caseSensitive: false,
+        dotAll: true,
+      ),
       ' ',
     );
     text = text.replaceAll(RegExp(r'<[^>]+>'), ' ');
@@ -703,15 +718,20 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
           onSelectionAction: _onSelectionAction,
           loadingWidget: const Center(child: CircularProgressIndicator()),
         ),
-        // Edge zones above the native reader: a 2D page curl mirrors the
-        // finger's pull; the native WebView paging stays the single turn
-        // actor, so the two never fight.
-        const EdgePullZone(side: EdgeSide.right),
-        const EdgePullZone(side: EdgeSide.left),
-        TurnCurtain(
-          trigger: _curtainTrigger,
-          forward: _curtainForward,
+        // Full-screen fold that follows the finger from wherever the drag
+        // starts; the native WebView paging stays the single turn actor, so
+        // the two never fight.
+        PageDragCurl(
+          paperColor: Theme.of(context).colorScheme.surface,
+          enabled: widget.settings.value.epubLayout == EpubLayout.paginated,
+          onActiveChanged: (bool active) {
+            _dragging = active;
+            if (!active) {
+              _lastDragEnd = DateTime.now();
+            }
+          },
         ),
+        TurnCurtain(trigger: _curtainTrigger, forward: _curtainForward),
       ],
     );
   }
