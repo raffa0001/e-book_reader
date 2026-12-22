@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Sepia cream, the app's theme background and the icon art's field. -->
-    <color name="ic_launcher_background">#F4ECD8</color>
+    <!-- Matches tools/icon.svg's own cream field so the adaptive mask's
+         corners blend into the art instead of showing a seam. -->
+    <color name="ic_launcher_background">#FDF7E2</color>
 </resources>

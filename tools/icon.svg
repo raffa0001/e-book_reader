@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="100%" height="100%">
+  <defs>
+    
+    <clipPath id="horn-clip">
+      <path d="M 448 315 L 435 88 Q 434 78 442 84 L 548 295 Z" />
+    </clipPath>
+    
+    <clipPath id="snout-clip">
+      <ellipse cx="370" cy="485" rx="102" ry="80" transform="rotate(-6 370 485)" />
+    </clipPath>
+    
+    <clipPath id="mane-clip">
+      <path d="M 625 292
+               C 710 282, 745 355, 718 415
+               C 790 432, 805 510, 735 538
+               C 735 615, 650 645, 600 595
+               C 568 560, 580 510, 610 490
+               C 590 420, 600 340, 625 292 Z" />
+    </clipPath>
+  </defs>
+
+  
+  <rect width="1000" height="1000" fill="#fdf7e2" />
+
+  
+  <g>
+    
+    <g clip-path="url(#mane-clip)">
+      <rect x="550" y="275" width="260" height="60" fill="#f4978e" /> 
+      <rect x="550" y="335" width="260" height="58" fill="#f8b97e" /> 
+      <rect x="550" y="393" width="260" height="58" fill="#f9e08b" /> 
+      <rect x="550" y="451" width="260" height="58" fill="#a8d89c" /> 
+      <rect x="550" y="509" width="260" height="58" fill="#89c2e9" /> 
+      <rect x="550" y="567" width="260" height="75" fill="#c3a4e3" /> 
+    </g>
+    
+    <path d="M 642 308
+             C 702 302, 725 360, 705 408
+             C 765 426, 775 495, 718 522
+             C 715 588, 652 612, 612 575" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" opacity="0.35" />
+    
+    <path d="M 625 292
+             C 710 282, 745 355, 718 415
+             C 790 432, 805 510, 735 538
+             C 735 615, 650 645, 600 595
+             C 568 560, 580 510, 610 490
+             C 590 420, 600 340, 625 292 Z" fill="none" stroke="#654026" stroke-width="14" stroke-linejoin="round" stroke-linecap="round" />
+  </g>
+
+  
+  <g>
+    
+    <path d="M 448 315 L 435 88 Q 434 78 442 84 L 548 295 Z" fill="#ebad58" />
+    
+    <g clip-path="url(#horn-clip)" stroke="#d18e36" stroke-width="18" stroke-linecap="round">
+      <line x1="410" y1="145" x2="500" y2="110" />
+      <line x1="415" y1="195" x2="530" y2="152" />
+      <line x1="420" y1="245" x2="555" y2="195" />
+      <line x1="430" y1="295" x2="570" y2="240" />
+    </g>
+    
+    <path d="M 448 315 L 435 86 Q 434 78 442 84 L 548 295" fill="none" stroke="#654026" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+  </g>
+
+  
+  <g fill="#e5a44d" stroke="#e5a44d" stroke-width="6" stroke-linejoin="round">
+    <polygon points="502,140 538,108 552,126" />
+    <polygon points="512,175 568,162 572,184" />
+  </g>
+
+  
+  <g>
+    <path d="M 565 292 L 642 222 Q 652 214 652 226 L 645 342 Z" fill="#ffffff" stroke="#654026" stroke-width="12" stroke-linejoin="round" />
+    <path d="M 588 292 L 634 252 L 632 315 Z" fill="#fbdcd1" stroke="#fbdcd1" stroke-width="6" stroke-linejoin="round" />
+  </g>
+
+  
+  <ellipse cx="492" cy="422" rx="166" ry="136" transform="rotate(-8 492 422)" fill="#ffffff" stroke="#654026" stroke-width="14" />
+
+  
+  <g transform="translate(464, 384)">
+    <circle cx="0" cy="0" r="21" fill="#543722" />
+    <circle cx="-5" cy="-6" r="7" fill="#ffffff" />
+  </g>
+
+  
+  <g>
+    <ellipse cx="370" cy="485" rx="102" ry="80" transform="rotate(-6 370 485)" fill="#fbdcd1" />
+    
+    <g clip-path="url(#snout-clip)">
+      <ellipse cx="372" cy="500" rx="102" ry="76" transform="rotate(-6 372 500)" fill="none" stroke="#f0c7b9" stroke-width="18" />
+    </g>
+    
+    <ellipse cx="322" cy="476" rx="13" ry="15" transform="rotate(-18 322 476)" fill="#543722" />
+  </g>
+
+  
+  <g stroke-linejoin="round" stroke-linecap="round">
+    
+    <path d="M 192 590
+             Q 184 588 180 598
+             L 140 818
+             Q 138 828 148 830
+             L 495 898
+             Q 500 899 505 898
+             L 852 830
+             Q 862 828 860 818
+             L 820 598
+             Q 816 588 808 590
+             L 500 666 Z" fill="#7c5132" stroke="#654026" stroke-width="14" />
+
+    
+    <path d="M 210 612
+             Q 355 630 488 680
+             L 488 866
+             Q 345 818 176 802 Z" fill="#fff9eb" />
+    
+    <path d="M 176 802 Q 345 818 488 866 L 488 852 Q 345 804 179 788 Z" fill="#efe1ce" />
+
+    
+    <path d="M 790 612
+             Q 645 630 512 680
+             L 512 866
+             Q 655 818 824 802 Z" fill="#fff9eb" />
+    
+    <path d="M 824 802 Q 655 818 512 866 L 512 852 Q 655 804 821 788 Z" fill="#efe1ce" />
+
+    
+    <line x1="500" y1="670" x2="500" y2="885" stroke="#654026" stroke-width="24" />
+
+    
+    <path d="M 250 704 Q 338 692 426 694" fill="none" stroke="#cca887" stroke-width="12" />
+    <path d="M 244 748 Q 338 736 434 738" fill="none" stroke="#cca887" stroke-width="12" />
+
+    
+    <path d="M 562 706 Q 658 692 752 694" fill="none" stroke="#cca887" stroke-width="12" />
+    <path d="M 568 750 Q 662 736 756 738" fill="none" stroke="#cca887" stroke-width="12" />
+  </g>
+</svg>
