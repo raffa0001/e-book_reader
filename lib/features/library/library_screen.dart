@@ -51,6 +51,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void initState() {
     super.initState();
     _appearance.addListener(_onAppearanceChanged);
+    widget.repository.addListener(_onRepositoryChanged);
+  }
+
+  void _onRepositoryChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   void _onAppearanceChanged() {
@@ -62,6 +69,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void dispose() {
     _appearance.removeListener(_onAppearanceChanged);
+    widget.repository.removeListener(_onRepositoryChanged);
     _search.dispose();
     super.dispose();
   }
@@ -220,7 +228,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         title: const Text('Remove book?'),
         content: Text(
           '"${book.title}" will be removed from the library. '
-          'The original file is not touched.',
+          'No files are deleted.',
         ),
         actions: <Widget>[
           TextButton(
@@ -237,7 +245,36 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (confirmed != true) {
       return;
     }
+    if (!mounted) {
+      return;
+    }
+    // Second, independent confirmation: removal is one tap away twice on
+    // purpose, so a stray swipe cannot eject a book.
+    final bool? confirmedAgain = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text('Remove "${book.title}" for sure?'),
+        content: const Text(
+          'The stored copy stays in app storage, so importing the file again '
+          'brings the book back.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep it'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmedAgain != true) {
+      return;
+    }
     await widget.repository.delete(book);
+    _message('Removed from the library.');
   }
 
   void _message(String text) {

@@ -124,7 +124,7 @@ void main() {
     expect(reopened.books.single.bookmarks, isEmpty);
   });
 
-  test('deleting removes the copy, the cover and the index entry', () async {
+  test('deleting removes the index entry but keeps the stored copy', () async {
     await repository.importSources(
       <ImportSource>[_epubSource(Uint8List.fromList(<int>[7, 7, 7]))],
     );
@@ -135,7 +135,7 @@ void main() {
     await repository.delete(book);
 
     expect(repository.books, isEmpty);
-    expect(copy.existsSync(), isFalse);
+    expect(copy.existsSync(), isTrue, reason: 'remove must not delete files');
     final LibraryRepository reopened = LibraryRepository.at(
       Directory(p.join(temporary.path, 'library')),
       extractor: const FakeMetadataExtractor(),
