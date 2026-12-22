@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../audio/tiny_voca/narration_controller.dart';
 import '../audio/tiny_voca/synthesis.dart';
+import '../translation/translation_cache.dart';
+import '../translation/translation_sheet.dart';
 import '../../data/book.dart';
 import '../../data/library_repository.dart';
 import 'read_aloud_sheet.dart';
@@ -420,6 +422,26 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     );
   }
 
+  /// Opens the translation sheet prefilled with the chapter at the current
+  /// position; the result is cached per book.
+  Future<void> _showTranslate() async {
+    final String text = await _loadNarrationText();
+    final TranslationCache cache = await TranslationCache.open(widget.book.id);
+    if (!mounted) {
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext context) => TranslationSheet(
+        source: text,
+        cache: cache,
+        bookLanguage: _publicationLanguage,
+        onMessage: _message,
+      ),
+    );
+  }
+
   Future<void> _addBookmark() async {
     final Locator? locator = _lastLocator ?? _initialLocator;
     if (locator == null) {
@@ -488,6 +510,11 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
             tooltip: 'Add bookmark',
             icon: const Icon(Icons.bookmark_add_outlined),
             onPressed: () => unawaited(_addBookmark()),
+          ),
+          IconButton(
+            tooltip: 'Translate',
+            icon: const Icon(Icons.translate),
+            onPressed: () => unawaited(_showTranslate()),
           ),
           IconButton(
             tooltip: 'Reading settings',

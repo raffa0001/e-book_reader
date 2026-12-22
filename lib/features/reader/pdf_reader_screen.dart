@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfx/pdfx.dart';
 
+import '../translation/translation_cache.dart';
+import '../translation/translation_sheet.dart';
 import '../../data/book.dart';
 import '../../data/library_repository.dart';
 import 'reader_settings.dart';
@@ -166,6 +168,24 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     _message('Bookmark saved.');
   }
 
+  /// pdfx renders pages but exposes no page text, so the sheet starts empty
+  /// and the user pastes the text they want translated.
+  Future<void> _showTranslate() async {
+    final TranslationCache cache = await TranslationCache.open(widget.book.id);
+    if (!mounted) {
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext context) => TranslationSheet(
+        source: '',
+        cache: cache,
+        onMessage: _message,
+      ),
+    );
+  }
+
   void _message(String text) {
     if (!mounted) {
       return;
@@ -202,6 +222,11 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
             tooltip: 'Add bookmark',
             icon: const Icon(Icons.bookmark_add_outlined),
             onPressed: () => unawaited(_addBookmark()),
+          ),
+          IconButton(
+            tooltip: 'Translate',
+            icon: const Icon(Icons.translate),
+            onPressed: () => unawaited(_showTranslate()),
           ),
         ],
       ),

@@ -162,11 +162,35 @@ enough on a given speaker is a listening judgement.
       Readium locator / PDF page. The library's bookmark sheet lists every
       saved position across books, reopens the reader at that position and
       deletes only the bookmark (not the book). Positions survive a reopen.
-- [ ] Phase 4 (translator) is not started: NLLB-200-distilled-600M int8 is a
-      ~600 MB download-on-first-use asset and still needs an ONNX encoder/
-      decoder + tokenizer pipeline. Dictionary + TTS currently operate on the
-      original text; the "everything routes through English" design is a
-      later step.
+- [ ] Phase 4 (translator): cloud engines shipped 2026-12-22, see
+      "Phase 4 status" below. The on-device NLLB-200 download and the
+      "everything routes through English" layer (dictionary/TTS/highlight on
+      translated text) remain future work.
+
+## Phase 4 status (2026-12-22)
+
+- [x] **Two translation backends behind one interface** (`translation_engines.dart`):
+      - **Google Cloud Translation** — bring-your-own key; free tier covers
+        500k characters/month; auto-detects the source language.
+      - **MyMemory free tier** — no key, small daily quota, source language
+        must be picked (it cannot auto-detect).
+      Engine choice + key live in a settings sheet with step-by-step
+      instructions for creating a Google key and a "Test key" button.
+- [x] **Translate sheet** from both readers' toolbars (globe icon): the EPUB
+      entry prefills the chapter at the current position (Readium resource →
+      plain text, same loader as narration); the PDF entry starts empty
+      because pdfx exposes no page text — paste into it. Source-language
+      picker defaults to the book's language; target is English.
+- [x] **Per-book cache** — translations keyed by the SHA-256 of the source
+      text in `<documents>/translations/<bookId>.json` (atomic write +
+      rename); reopening a translated passage is instant and offline.
+- [x] Side-by-side (original | translation) toggle and copy-to-clipboard.
+- [x] Host tests: response parsing for both engines, the chunker, cache
+      round-trip and corrupt-file resilience, settings persistence, engine
+      selection (15 new tests; suite now 39, analyzer clean).
+- [ ] Not in this delivery: whole-book translation jobs (Readium's TOC-list
+      API unconfirmed), translation-aware highlight/dictionary routing, and
+      the on-device NLLB-200 optional download (~600 MB first-use asset).
 
 ## Phase 1 status (2026-11-29)
 
