@@ -2,10 +2,12 @@
 """Generate a small, valid EPUB 3 test book (spike + later tests).
 
 Deterministic, no network. Output: assets/spike/reading_room.epub —
-"The Reading Room", three chapters of original prose with deliberate
+"The Reading Room", eight chapters of original prose with deliberate
 typography (headings, emphasis, quotes) and numbers/dates that exercise
 the TTS text rules later (240 vols., $36.00, 3/14, 1.299,50, 5:30 pm,
-21,5 degrees, 020 7946 0018).
+21,5 degrees, 020 7946 0018). Chapters are long enough that paginated
+readers show several screens per chapter, so page turning has somewhere
+to go.
 
 Run: python3 tools/make_spike_epub.py
 """
@@ -22,46 +24,6 @@ CONTAINER = """<?xml version="1.0" encoding="UTF-8"?>
 </container>
 """
 
-OPF = """<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
-  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:identifier id="uid">urn:uuid:e0000000-0000-4000-8000-000000000001</dc:identifier>
-    <dc:title>The Reading Room</dc:title>
-    <dc:creator>E-Books Spike</dc:creator>
-    <dc:language>en</dc:language>
-    <meta property="dcterms:modified">2026-11-27T00:00:00Z</meta>
-  </metadata>
-  <manifest>
-    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
-    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
-    <item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
-    <item id="ch3" href="ch3.xhtml" media-type="application/xhtml+xml"/>
-    <item id="css" href="style.css" media-type="text/css"/>
-  </manifest>
-  <spine>
-    <itemref idref="ch1"/>
-    <itemref idref="ch2"/>
-    <itemref idref="ch3"/>
-  </spine>
-</package>
-"""
-
-NAV = """<?xml version="1.0" encoding="UTF-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
-<head><title>Navigation</title></head>
-<body>
-  <nav epub:type="toc" id="toc">
-    <h1>Contents</h1>
-    <ol>
-      <li><a href="ch1.xhtml">I. On Reading Aloud</a></li>
-      <li><a href="ch2.xhtml">II. The Library Ledger</a></li>
-      <li><a href="ch3.xhtml">III. A Note on Dictionaries</a></li>
-    </ol>
-  </nav>
-</body>
-</html>
-"""
-
 CSS = """body { font-family: serif; margin: 0.8em; }
 h1 { font-size: 1.5em; text-align: center; margin-top: 2em; }
 h2 { font-size: 1.2em; }
@@ -69,7 +31,9 @@ blockquote { margin: 1em 2em; font-style: italic; }
 em { font-style: italic; }
 """
 
-CHAPTERS = {
+ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
+
+CHAPTERS: dict[str, tuple[str, list[str]]] = {
     "ch1": (
         "On Reading Aloud",
         [
@@ -86,6 +50,11 @@ CHAPTERS = {
             "anymore; they just turn it off when the chapter ends.",
             "<blockquote>The best narrator in a library is the one you forget "
             "is there.</blockquote>",
+            "The old readers disagreed about pace. Some wanted the voice to rush "
+            "the dialogue and linger on the descriptions; others wanted the "
+            "reverse. The compromise they arrived at is the one most reading "
+            "machines still use: a steady speed, a breath at the paragraph, and "
+            "no opinion of their own about what matters.",
         ],
     ),
     "ch2": (
@@ -105,6 +74,10 @@ CHAPTERS = {
             "room made the paper smell warm, and the librarian noted 3.5 m of "
             "new shelving on the inventory sheet, beside the phone number 020 "
             "7946 0018 of the delivery firm.",
+            "Ledgers are the memory a building keeps about itself. When the "
+            "library moved in 1968 the ledger stayed behind in a cupboard, and "
+            "for thirty years the only record of what the room once held was a "
+            "smell of paper glue and a pencil line no one could read.",
         ],
     ),
     "ch3": (
@@ -129,7 +102,156 @@ CHAPTERS = {
             "question.",
         ],
     ),
+    "ch4": (
+        "On Margins",
+        [
+            "Every second-hand book carries two texts: the printed one and the "
+            "pencil one. The reader who underlines a sentence is arguing with "
+            "the author in the only medium the author cannot answer, and the "
+            "next reader to open the book inherits the argument without the "
+            "history.",
+            "Librarians have rules about pencil. Some allow it freely, some "
+            "allow it in the margins only, some allow it never. The rule that "
+            "survives everywhere is the one about the spine: never break it, "
+            "because a broken spine is a book that will not stay open at the "
+            "page it loves.",
+            "The margins are also where books keep their jokes. A drawing of a "
+            "cat beside a paragraph about silence; a question mark beside a "
+            "sentence that never had an answer. None of it is in the catalogue. "
+            "All of it is in the book.",
+            "When an app highlights a word it is writing in the margin for the "
+            "first time, and it should know that margins are personal. A mark "
+            "someone else made is a suggestion, not a fact.",
+        ],
+    ),
+    "ch5": (
+        "The Catalogue Card",
+        [
+            "Before screens there was the card: a rectangle of paper, one book "
+            "per card, typed in a typeface chosen so that six rows could not be "
+            "confused with six others. The card catalogue was the internet of "
+            "its day, slow and physical and surprisingly kind.",
+            "To find a book you walked. The walk was not a flaw; it was the "
+            "interface. Between the shelf you wanted and the shelf you found "
+            "something stood, and sometimes the thing you wanted was the thing "
+            "you noticed standing there.",
+            "Cross-references were the cards' one hyperlink: see also, see. A "
+            "reader following see-also chains across the room was browsing in "
+            "the truest sense, arriving somewhere by a route nobody designed.",
+            "The last catalogue was switched off on a Tuesday. The cards were "
+            "kept, because people kept asking for the drawers to be opened, and "
+            "once a year the library let them browse the paper internet for an "
+            "afternoon.",
+        ],
+    ),
+    "ch6": (
+        "Night Shift",
+        [
+            "At night the library is a different building. The lights run in "
+            "rows and only some of them are on, the heating ticks down, and the "
+            "sound of a stamp is the loudest thing in the world for a kilometre "
+            "around.",
+            "The night clerk's round is a literature of its own: check the doors, "
+            "check the clocks, check that the radiator in the children's room is "
+            "not kissing the bookshelf. The round ends with the tea, and the tea "
+            "ends with the signing of the book, which is the ledger, which is "
+            "the memory.",
+            "Readers who work late pick the same seats. They do not admit to "
+            "this. The seats do not admit it either. The table by the window has "
+            "a pencil groove worn into it by someone who read there every "
+            "night for eleven years and never wrote anything down.",
+            "When the night shift ends the building does not feel empty so much "
+            "as finished. The books close themselves, politely, and wait for "
+            "the morning round.",
+        ],
+    ),
+    "ch7": (
+        "Borrowing",
+        [
+            "Lending a book is a small act of trust with a date on it. The "
+            "borrower promises to return a piece of another person's attention; "
+            "the library promises to pretend the promise was kept when it was "
+            "not.",
+            "Overdue notices are the library's way of apologising for forgetting "
+            "you. They are also, read closely, a record of what people value "
+            "enough to lose: the notice file is full of poetry collections and "
+            "almost never full of cookbooks.",
+            "The fines were abolished in this city in 1994 and the books came "
+            "back. It is a small argument for the goodness of readers that "
+            "administrators everywhere keep testing and keep losing.",
+            "Interlibrary loan is the borrowing of borrowing: a book travels by "
+            "post between buildings that do not know each other, in a sleeve "
+            "with both libraries' stamps on it, like a passport for something "
+            "that only wants to be read.",
+        ],
+    ),
+    "ch8": (
+        "Closing Time",
+        [
+            "At six the librarian walks the rows with a hand lamp and checks "
+            "for the things people leave: gloves, tickets, a single earring, the "
+            "bookmark of a novel the reader has decided not to finish.",
+            "The finished novel is a genre of its own. It ends at the chapter "
+            "where the reader's life interrupted, and the bookmark waits at "
+            "that chapter forever, a door left ajar in a room nobody will enter "
+            "again this year.",
+            "Lights out in rows, heating down in rows, the stamp in its drawer. "
+            "The building locks itself around ten thousand unfinished sentences "
+            "and keeps them safely until morning.",
+            "Tomorrow someone will open the book at the bookmark and continue "
+            "as if nothing had happened, which is the only kind of continuation "
+            "a library can offer.",
+        ],
+    ),
 }
+
+
+def _opf(chapters: dict[str, tuple[str, list[str]]]) -> str:
+    manifest = "\n".join(
+        f'    <item id="{key}" href="{key}.xhtml" '
+        f'media-type="application/xhtml+xml"/>'
+        for key in chapters
+    )
+    spine = "\n".join(f'    <itemref idref="{key}"/>' for key in chapters)
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:e0000000-0000-4000-8000-000000000001</dc:identifier>
+    <dc:title>The Reading Room</dc:title>
+    <dc:creator>E-Books Spike</dc:creator>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-22T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+{manifest}
+    <item id="css" href="style.css" media-type="text/css"/>
+  </manifest>
+  <spine>
+{spine}
+  </spine>
+</package>
+"""
+
+
+def _nav(chapters: dict[str, tuple[str, list[str]]]) -> str:
+    items = "\n".join(
+        f'      <li><a href="{key}.xhtml">{ROMAN[i]}. {title}</a></li>'
+        for i, (key, (title, _)) in enumerate(chapters.items())
+    )
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<head><title>Navigation</title></head>
+<body>
+  <nav epub:type="toc" id="toc">
+    <h1>Contents</h1>
+    <ol>
+{items}
+    </ol>
+  </nav>
+</body>
+</html>
+"""
 
 
 def chapter_html(ch: str, title: str, paras: list[str]) -> str:
@@ -158,8 +280,8 @@ def main() -> None:
         zi.compress_type = zipfile.ZIP_STORED
         z.writestr(zi, "application/epub+zip")
         z.writestr("META-INF/container.xml", CONTAINER)
-        z.writestr("OEBPS/content.opf", OPF)
-        z.writestr("OEBPS/nav.xhtml", NAV)
+        z.writestr("OEBPS/content.opf", _opf(CHAPTERS))
+        z.writestr("OEBPS/nav.xhtml", _nav(CHAPTERS))
         z.writestr("OEBPS/style.css", CSS)
         for ch, (title, paras) in CHAPTERS.items():
             z.writestr(f"OEBPS/{ch}.xhtml", chapter_html(ch, title, paras))
