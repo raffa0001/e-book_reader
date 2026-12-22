@@ -19,6 +19,7 @@ import '../../data/library_repository.dart';
 import 'read_aloud_sheet.dart';
 import 'reader_settings.dart';
 import 'reader_settings_sheet.dart';
+import 'turn_curtain.dart';
 
 /// EPUB reader backed by Readium's native navigator.
 ///
@@ -67,6 +68,11 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   /// Last text handed to on-device narration, so auto-advance can detect the
   /// end of the book (turning the last page yields the same text again).
   String? _lastSpokenText;
+
+  /// Decorative turn curtain: bumped on every page change in paginated mode.
+  int _curtainTrigger = 0;
+  bool _curtainForward = true;
+  double? _lastProgression;
 
   static const List<SelectionAction> _selectionActions = <SelectionAction>[
     SelectionAction(id: 'copy', title: 'Copy'),
@@ -194,6 +200,19 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
 
   void _onLocator(Locator locator) {
     _lastLocator = locator;
+    final double? progression =
+        locator.locations?.totalProgression ?? locator.locations?.progression;
+    final double? previous = _lastProgression;
+    _lastProgression = progression;
+    if (progression != null &&
+        previous != null &&
+        progression != previous &&
+        widget.settings.value.epubLayout == EpubLayout.paginated) {
+      setState(() {
+        _curtainTrigger++;
+        _curtainForward = progression > previous;
+      });
+    }
     if (mounted) {
       setState(() {});
     }
@@ -689,6 +708,10 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
         // actor, so the two never fight.
         const EdgePullZone(side: EdgeSide.right),
         const EdgePullZone(side: EdgeSide.left),
+        TurnCurtain(
+          trigger: _curtainTrigger,
+          forward: _curtainForward,
+        ),
       ],
     );
   }
