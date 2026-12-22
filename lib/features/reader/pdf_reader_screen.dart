@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -86,6 +87,15 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
       _flipActive = false;
       _flipImageProvider = null;
     });
+    final File stored = widget.repository.fileFor(widget.book);
+    if (!stored.existsSync()) {
+      // An entry whose stored copy is gone would otherwise surface as a raw
+      // pdfium access exception.
+      setState(() => _error =
+          'The stored copy of this book is missing (it was deleted or moved). '
+          'Re-import the file, or remove this entry from the library.');
+      return;
+    }
     try {
       final PdfDocument document = await PdfDocument.openFile(
         widget.repository.fileFor(widget.book).path,
@@ -463,6 +473,16 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
               FilledButton(
                 onPressed: () => unawaited(_open()),
                 child: const Text('Try again'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () async {
+                  await widget.repository.delete(widget.book);
+                  if (mounted) {
+                    Navigator.of(context).pop();
+                  }
+                },
+                child: const Text('Remove entry'),
               ),
             ],
           ),

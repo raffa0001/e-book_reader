@@ -97,6 +97,15 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
       _error = null;
       _publication = null;
     });
+    final File stored = widget.repository.fileFor(widget.book);
+    if (!stored.existsSync()) {
+      // An entry whose stored copy is gone (deleted files, moved storage)
+      // would otherwise surface as a raw Readium access exception.
+      setState(() => _error =
+          'The stored copy of this book is missing (it was deleted or moved). '
+          'Re-import the file, or remove this entry from the library.');
+      return;
+    }
     try {
       await _readium.closePublication();
       _applyPreferences();
@@ -553,6 +562,14 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     );
   }
 
+  /// Drops an entry whose stored copy is gone, returning to the library.
+  Future<void> _removeEntry() async {
+    await widget.repository.delete(widget.book);
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
   Future<void> _addBookmark() async {
     final Locator? locator = _lastLocator ?? _initialLocator;
     if (locator == null) {
@@ -649,6 +666,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
       return _ReaderError(
         message: 'Could not open this EPUB.\n\n$error',
         onRetry: () => unawaited(_open()),
+        onRemoveEntry: () => unawaited(_removeEntry()),
       );
     }
     final Publication? publication = _publication;
@@ -713,10 +731,15 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
 }
 
 class _ReaderError extends StatelessWidget {
-  const _ReaderError({required this.message, required this.onRetry});
+  const _ReaderError({
+    required this.message,
+    required this.onRetry,
+    this.onRemoveEntry,
+  });
 
   final String message;
   final VoidCallback onRetry;
+  final VoidCallback? onRemoveEntry;
 
   @override
   Widget build(BuildContext context) {
@@ -731,6 +754,13 @@ class _ReaderError extends StatelessWidget {
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 20),
             FilledButton(onPressed: onRetry, child: const Text('Try again')),
+            if (onRemoveEntry != null) ...<Widget>[
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: onRemoveEntry,
+                child: const Text('Remove entry'),
+              ),
+            ],
           ],
         ),
       ),
