@@ -17,9 +17,9 @@ class EbooksApp extends StatefulWidget {
     DictionaryService? dictionaryService,
     SavedWordsStore? savedWords,
     AppearanceStore? appearance,
-  })  : dictionaryService = dictionaryService ?? DictionaryService(),
-        savedWords = savedWords ?? SavedWordsStore.memory(),
-        appearance = appearance ?? AppearanceStore.memory();
+  }) : dictionaryService = dictionaryService ?? DictionaryService(),
+       savedWords = savedWords ?? SavedWordsStore.memory(),
+       appearance = appearance ?? AppearanceStore.memory();
 
   final LibraryRepository repository;
   final ReaderSettingsStore? settings;
@@ -52,6 +52,14 @@ class _EbooksAppState extends State<EbooksApp> {
 
   @override
   Widget build(BuildContext context) {
+    // Above MaterialApp, so pushed reader routes can reach it.
+    return AppearanceScope(
+      store: widget.appearance,
+      child: _app(),
+    );
+  }
+
+  Widget _app() {
     return MaterialApp(
       title: 'E-Books',
       debugShowCheckedModeBanner: false,

@@ -1,12 +1,12 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// App-wide brightness preference.
 ///
-/// Independent from the reader's content themes (light/sepia/dark colour the
-/// book itself); this controls the app chrome: library, dictionary, sheets.
+/// Controls the app chrome, and picks which of the reader's two page color
+/// sets (light or dark) the book is drawn with.
 enum AppearanceMode {
   /// Follow the device's brightness setting.
   system,
@@ -74,5 +74,45 @@ class AppearanceStore extends ChangeNotifier {
     _value = value;
     await _preferences?.setString(_key, jsonEncode(value.toJson()));
     notifyListeners();
+  }
+}
+
+/// Makes the appearance store reachable from any screen.
+class AppearanceScope extends InheritedWidget {
+  const AppearanceScope({
+    super.key,
+    required this.store,
+    required super.child,
+  });
+
+  final AppearanceStore store;
+
+  static AppearanceStore? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppearanceScope>()?.store;
+
+  @override
+  bool updateShouldNotify(AppearanceScope old) => old.store != store;
+}
+
+/// One-tap switch between light and dark, for the reading screens.
+class BrightnessToggle extends StatelessWidget {
+  const BrightnessToggle({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final AppearanceStore? store = AppearanceScope.of(context);
+    if (store == null) {
+      return const SizedBox.shrink();
+    }
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
+    return IconButton(
+      tooltip: dark ? 'Switch to light mode' : 'Switch to dark mode',
+      icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+      onPressed: () => store.update(
+        AppearanceSettings(
+          mode: dark ? AppearanceMode.light : AppearanceMode.dark,
+        ),
+      ),
+    );
   }
 }

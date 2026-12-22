@@ -10,6 +10,7 @@ import '../dictionary/dictionary_service.dart';
 import '../dictionary/saved_words_store.dart';
 import 'bookmarks_sheet.dart';
 import '../reader/reader_route.dart';
+import '../reader/page_colors_editor.dart';
 import '../reader/reader_settings.dart';
 import '../settings/appearance.dart';
 import 'book_tile.dart';
@@ -74,6 +75,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
     super.dispose();
   }
 
+  Future<void> _showPageColors() {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (BuildContext context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: PageColorsEditor(store: widget.settings),
+        ),
+      ),
+    );
+  }
+
   /// Bottom sheet with the three brightness options.
   ///
   /// A popup menu proved unreliable on device (invisible options); every
@@ -101,20 +116,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
             for (final AppearanceMode mode in AppearanceMode.values)
               ListTile(
-                leading: Icon(
-                  switch (mode) {
-                    AppearanceMode.system => Icons.brightness_auto_outlined,
-                    AppearanceMode.light => Icons.light_mode_outlined,
-                    AppearanceMode.dark => Icons.dark_mode_outlined,
-                  },
-                ),
-                title: Text(
-                  switch (mode) {
-                    AppearanceMode.system => 'Follow system',
-                    AppearanceMode.light => 'Light',
-                    AppearanceMode.dark => 'Dark',
-                  },
-                ),
+                leading: Icon(switch (mode) {
+                  AppearanceMode.system => Icons.brightness_auto_outlined,
+                  AppearanceMode.light => Icons.light_mode_outlined,
+                  AppearanceMode.dark => Icons.dark_mode_outlined,
+                }),
+                title: Text(switch (mode) {
+                  AppearanceMode.system => 'Follow system',
+                  AppearanceMode.light => 'Light',
+                  AppearanceMode.dark => 'Dark',
+                }),
                 trailing: _appearance.value.mode == mode
                     ? const Icon(Icons.check)
                     : null,
@@ -126,6 +137,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 },
               ),
             const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.palette_outlined),
+              title: const Text('Page colors'),
+              subtitle: const Text('Paper and text in light and dark mode'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                unawaited(_showPageColors());
+              },
+            ),
           ],
         ),
       ),
@@ -144,9 +164,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
       return books;
     }
     return books
-        .where((Book book) =>
-            book.title.toLowerCase().contains(query) ||
-            (book.author?.toLowerCase().contains(query) ?? false))
+        .where(
+          (Book book) =>
+              book.title.toLowerCase().contains(query) ||
+              (book.author?.toLowerCase().contains(query) ?? false),
+        )
         .toList();
   }
 
@@ -177,10 +199,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
     try {
       final ImportSummary summary = await widget.repository.importSources(
         picked
-            .map((PlatformFile file) => ImportSource(
-                  name: file.name,
-                  readBytes: file.readAsBytes,
-                ))
+            .map(
+              (PlatformFile file) =>
+                  ImportSource(name: file.name, readBytes: file.readAsBytes),
+            )
             .toList(),
         onProgress: (int completed, int total) {
           if (!mounted) {
@@ -282,7 +304,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
       return;
     }
     await widget.repository.delete(book, files: files);
-    _message(files ? 'Book and stored files deleted.' : 'Removed from the library.');
+    _message(
+      files ? 'Book and stored files deleted.' : 'Removed from the library.',
+    );
   }
 
   void _message(String text) {
@@ -393,8 +417,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       cover: widget.repository.coverFor(book),
                       onTap: () => _open(book),
                       onRemove: () => _confirmRemove(book),
-                      onDeleteFiles: () =>
-                          _confirmRemove(book, files: true),
+                      onDeleteFiles: () => _confirmRemove(book, files: true),
                     );
                   },
                 );

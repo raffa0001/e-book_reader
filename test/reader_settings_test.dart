@@ -9,7 +9,7 @@ void main() {
       columns: PageColumns.two,
       pdfLayout: PdfLayout.continuous,
       twoPages: true,
-      theme: ReaderTheme.sepia,
+      darkPage: PageColors.coffee,
       fontScale: 1.3,
       ttsSpeed: 1.2,
       ttsVoiceId: 'it-it voice',
@@ -26,7 +26,7 @@ void main() {
     expect(restored.columns, PageColumns.two);
     expect(restored.pdfLayout, PdfLayout.continuous);
     expect(restored.twoPages, isTrue);
-    expect(restored.theme, ReaderTheme.sepia);
+    expect(restored.darkPage, PageColors.coffee);
     expect(restored.fontScale, 1.3);
     expect(restored.ttsSpeed, 1.2);
     expect(restored.ttsVoiceId, 'it-it voice');
@@ -46,19 +46,22 @@ void main() {
     });
 
     expect(restored.epubLayout, EpubLayout.paginated);
-    expect(restored.theme, ReaderTheme.system);
+    expect(restored.lightPage, PageColors.cream);
     expect(restored.fontScale, 1.0);
   });
 
-  test('themes map to Readium colors, system theme does not', () {
-    expect(ReaderSettings.defaults.colors, isNull);
-    expect(
-      const ReaderSettings(theme: ReaderTheme.dark).colors?.background,
-      const Color(0xFF121212),
+  test('each mode draws with its own page colors', () {
+    const ReaderSettings settings = ReaderSettings(
+      lightPage: PageColors.white,
     );
     expect(
-      const ReaderSettings(theme: ReaderTheme.sepia).colors?.text,
-      const Color(0xFF4A3B2A),
+      settings.colorsFor(Brightness.light).background,
+      PageColors.white.background,
+    );
+    expect(
+      settings.colorsFor(Brightness.dark).background,
+      PageColors.dimCream.background,
     );
   });
+
 }

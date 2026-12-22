@@ -39,7 +39,7 @@ class PageDragCurl extends StatefulWidget {
 
 class _PageDragCurlState extends State<PageDragCurl>
     with SingleTickerProviderStateMixin {
-  static const double _startSlop = 12;
+  static const double _startSlop = 40;
   static const Duration _longPress = Duration(milliseconds: 350);
 
   late final AnimationController _release;
@@ -157,7 +157,7 @@ class _PageDragCurlState extends State<PageDragCurl>
     }
     final double width = context.size?.width ?? 1;
     final Offset d = _finger - _origin;
-    final bool commit = e is PointerUpEvent && d.dx.abs() > width * 0.18;
+    final bool commit = e is PointerUpEvent && d.dx.abs() >= width * 0.25;
     _from = _finger;
     // Finishing sweeps the grab point off the far side; otherwise it settles
     // back to where it was grabbed.
@@ -218,6 +218,14 @@ Path pageVisiblePath(Size size, Offset origin, Offset finger) {
   );
   return Path()..addPolygon(kept, true);
 }
+
+/// Cream paper for the back of a lifted page. Dark pages get a dimmed cream
+/// so the turn still reads as paper without flashing bright.
+Color pageBackFor(Color pageBackground) =>
+    pageBackground.computeLuminance() < 0.25
+    ? const Color(0xFFBDB49F)
+    // Slightly shaded, so the lifted page stands off the one beneath.
+    : Color.lerp(pageBackground, const Color(0xFF8A7A55), 0.14)!;
 
 /// Paints the lifted back of a page folded so [origin] lands on [finger].
 class PageFoldPainter extends CustomPainter {
@@ -290,7 +298,7 @@ class PageFoldPainter extends CustomPainter {
       Paint()
         ..shader = ui.Gradient.linear(
           mid,
-          mid - n * math.max(24, dist * 0.2),
+          mid - n * (dist * 0.2).clamp(24.0, size.width * 0.08),
           const <Color>[Color(0x40000000), Color(0x00000000)],
         ),
     );

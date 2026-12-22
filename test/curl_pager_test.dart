@@ -1,6 +1,7 @@
 import 'package:ebooks/features/reader/curl/book_text.dart';
 import 'package:ebooks/features/reader/curl/curl_pager.dart';
 import 'package:ebooks/features/reader/curl/paginator.dart';
+import 'package:ebooks/features/reader/page_drag_curl.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -94,5 +95,68 @@ void main() {
     await g.up();
     await tester.pumpAndSettle();
     expect(turns, <bool>[true]);
+  });
+
+  testWidgets('a committed turn sweeps the fold fully off screen', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CurlPager(
+            current: const Text('A'),
+            next: const Text('B'),
+            previous: null,
+            paper: Colors.white,
+            onTurned: (bool _) {},
+          ),
+        ),
+      ),
+    );
+    final TestGesture g = await tester.startGesture(const Offset(700, 300));
+    await g.moveBy(const Offset(-300, 0));
+    await g.up();
+    // Just before the end of the sweep the fold line must be off the left
+    // edge, so no sliver of the old page is left.
+    await tester.pump(const Duration(milliseconds: 10));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 80));
+    final Iterable<CustomPaint> folds = tester.widgetList<CustomPaint>(
+      find.byWidgetPredicate(
+        (Widget w) => w is CustomPaint && w.painter is PageFoldPainter,
+      ),
+    );
+    for (final CustomPaint c in folds) {
+      final PageFoldPainter p = c.painter! as PageFoldPainter;
+      expect((p.origin.dx + p.finger.dx) / 2, lessThanOrEqualTo(0));
+    }
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('swipes faster than the animation all turn pages', (
+    WidgetTester tester,
+  ) async {
+    final List<bool> turns = <bool>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CurlPager(
+            current: const Text('A'),
+            next: const Text('B'),
+            previous: null,
+            paper: Colors.white,
+            onTurned: turns.add,
+          ),
+        ),
+      ),
+    );
+    for (int i = 0; i < 3; i++) {
+      final TestGesture g = await tester.startGesture(const Offset(700, 300));
+      await g.moveBy(const Offset(-400, 0));
+      await g.up();
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pumpAndSettle();
+    expect(turns, <bool>[true, true, true]);
   });
 }

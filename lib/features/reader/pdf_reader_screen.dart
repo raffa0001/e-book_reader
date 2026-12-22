@@ -91,9 +91,11 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     if (!stored.existsSync()) {
       // An entry whose stored copy is gone would otherwise surface as a raw
       // pdfium access exception.
-      setState(() => _error =
-          'The stored copy of this book is missing (it was deleted or moved). '
-          'Re-import the file, or remove this entry from the library.');
+      setState(
+        () => _error =
+            'The stored copy of this book is missing (it was deleted or moved). '
+            'Re-import the file, or remove this entry from the library.',
+      );
       return;
     }
     try {
@@ -367,11 +369,8 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (BuildContext context) => TranslationSheet(
-        source: '',
-        cache: cache,
-        onMessage: _message,
-      ),
+      builder: (BuildContext context) =>
+          TranslationSheet(source: '', cache: cache, onMessage: _message),
     );
   }
 
@@ -443,16 +442,11 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     );
   }
 
-  /// Page background for the current theme, shared by the viewer and the
+  /// Page background for the current mode, shared by the viewer and the
   /// flip overlay so they blend at the start and end of a turn.
-  Color get _surfaceColor {
-    final ReaderSettings settings = widget.settings.value;
-    return settings.theme == ReaderTheme.dark
-        ? const Color(0xFF121212)
-        : settings.theme == ReaderTheme.sepia
-        ? const Color(0xFFF4ECD8)
-        : const Color(0xFFFAFAFA);
-  }
+  Color get _surfaceColor => widget.settings.value
+      .colorsFor(Theme.of(context).brightness)
+      .background;
 
   Widget _buildBody() {
     final Object? error = _error;

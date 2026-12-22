@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'page_colors_editor.dart';
 import 'reader_settings.dart';
 
 /// Bottom sheet shared by both readers. `isEpub` picks the relevant controls.
@@ -16,7 +17,10 @@ class ReaderSettingsSheet extends StatelessWidget {
   Future<void> _set(ReaderSettings value) => store.update(value);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: store, builder: _content);
+
+  Widget _content(BuildContext context, Widget? _) {
     final ThemeData theme = Theme.of(context);
     final ReaderSettings settings = store.value;
     return SafeArea(
@@ -133,18 +137,8 @@ class ReaderSettingsSheet extends StatelessWidget {
               ),
               const SizedBox(height: 8),
             ],
-            _Label('Theme'),
-            SegmentedButton<ReaderTheme>(
-              segments: const <ButtonSegment<ReaderTheme>>[
-                ButtonSegment(value: ReaderTheme.system, label: Text('Auto')),
-                ButtonSegment(value: ReaderTheme.light, label: Text('Light')),
-                ButtonSegment(value: ReaderTheme.sepia, label: Text('Sepia')),
-                ButtonSegment(value: ReaderTheme.dark, label: Text('Dark')),
-              ],
-              selected: <ReaderTheme>{settings.theme},
-              onSelectionChanged: (Set<ReaderTheme> selected) =>
-                  _set(settings.copyWith(theme: selected.first)),
-            ),
+            _Label('Page colors'),
+            PageColorsEditor(store: store),
           ],
         ),
       ),

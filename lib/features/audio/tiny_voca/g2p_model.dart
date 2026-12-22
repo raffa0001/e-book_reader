@@ -5,6 +5,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
+/// Contents of the three G2P asset files.
+typedef G2pBytes = ({ByteData config, ByteData manifest, ByteData weights});
+
 /// Faithful Dart port of dizione's `g2p.py` unknown-word model.
 ///
 /// IMPORTANT: the GRU here is the reference NumPy Cho blend from
@@ -31,13 +34,20 @@ class G2pModel {
   final Map<String, _Array> _weights;
 
   /// Loads the assets bundled in the APK.
-  static Future<G2pModel> load() async {
+  static Future<G2pModel> load() async => fromBytes(await loadBytes());
+
+  /// The raw bundled files, for parsing off the UI isolate.
+  static Future<G2pBytes> loadBytes() async {
     final ByteData config = await rootBundle.load('assets/tiny_voca/g2p.json');
-    final ByteData manifest =
-        await rootBundle.load('assets/tiny_voca/g2p_manifest.json');
+    final ByteData manifest = await rootBundle.load(
+      'assets/tiny_voca/g2p_manifest.json',
+    );
     final ByteData bytes = await rootBundle.load('assets/tiny_voca/g2p.bin');
-    return _fromBytes(config, manifest, bytes);
+    return (config: config, manifest: manifest, weights: bytes);
   }
+
+  static G2pModel fromBytes(G2pBytes raw) =>
+      _fromBytes(raw.config, raw.manifest, raw.weights);
 
   /// Loads from loose files (host conformance test / dev checkout).
   static G2pModel fromFiles({
@@ -57,16 +67,19 @@ class G2pModel {
     ByteData manifest,
     ByteData bytes,
   ) {
-    final Map<String, dynamic> settings =
-        jsonDecode(utf8.decode(config.buffer.asUint8List(
-              config.offsetInBytes,
-              config.lengthInBytes,
-            ))) as Map<String, dynamic>;
-    final Map<String, dynamic> index =
-        jsonDecode(utf8.decode(manifest.buffer.asUint8List(
-              manifest.offsetInBytes,
-              manifest.lengthInBytes,
-            ))) as Map<String, dynamic>;
+    final Map<String, dynamic> settings = jsonDecode(
+      utf8.decode(
+        config.buffer.asUint8List(config.offsetInBytes, config.lengthInBytes),
+      ),
+    ) as Map<String, dynamic>;
+    final Map<String, dynamic> index = jsonDecode(
+      utf8.decode(
+        manifest.buffer.asUint8List(
+          manifest.offsetInBytes,
+          manifest.lengthInBytes,
+        ),
+      ),
+    ) as Map<String, dynamic>;
     final Float32List data = Float32List.view(
       bytes.buffer,
       bytes.offsetInBytes,
@@ -114,12 +127,33 @@ class G2pModel {
   static String _decompose(int rune) {
     // Minimal NFKD for Latin-1 letters that appear in English text.
     const Map<int, String> folded = <int, String>{
-      0xE0: 'a', 0xE1: 'a', 0xE2: 'a', 0xE3: 'a', 0xE4: 'a', 0xE5: 'a',
-      0xE7: 'c', 0xE8: 'e', 0xE9: 'e', 0xEA: 'e', 0xEB: 'e',
-      0xEC: 'i', 0xED: 'i', 0xEE: 'i', 0xEF: 'i',
-      0xF1: 'n', 0xF2: 'o', 0xF3: 'o', 0xF4: 'o', 0xF5: 'o', 0xF6: 'o',
-      0xF9: 'u', 0xFA: 'u', 0xFB: 'u', 0xFC: 'u',
-      0xFF: 'y', 0xFD: 'y',
+      0xE0: 'a',
+      0xE1: 'a',
+      0xE2: 'a',
+      0xE3: 'a',
+      0xE4: 'a',
+      0xE5: 'a',
+      0xE7: 'c',
+      0xE8: 'e',
+      0xE9: 'e',
+      0xEA: 'e',
+      0xEB: 'e',
+      0xEC: 'i',
+      0xED: 'i',
+      0xEE: 'i',
+      0xEF: 'i',
+      0xF1: 'n',
+      0xF2: 'o',
+      0xF3: 'o',
+      0xF4: 'o',
+      0xF5: 'o',
+      0xF6: 'o',
+      0xF9: 'u',
+      0xFA: 'u',
+      0xFB: 'u',
+      0xFC: 'u',
+      0xFF: 'y',
+      0xFD: 'y',
     };
     return folded[rune] ?? String.fromCharCode(rune);
   }
@@ -269,11 +303,11 @@ class G2pModel {
       }
       for (int j = 0; j < size; j++) {
         final double reset = _sigmoid(inputs[t * size * 3 + j] + recurrent[j]);
-        final double update =
-            _sigmoid(inputs[t * size * 3 + size + j] + recurrent[size + j]);
+        final double update = _sigmoid(
+          inputs[t * size * 3 + size + j] + recurrent[size + j],
+        );
         final double candidate = _tanh(
-          inputs[t * size * 3 + size * 2 + j] +
-              reset * recurrent[size * 2 + j],
+          inputs[t * size * 3 + size * 2 + j] + reset * recurrent[size * 2 + j],
         );
         state[j] = (1 - update) * candidate + update * state[j];
         out[t * size + j] = state[j];

@@ -40,20 +40,43 @@ class NarrationSnapshot {
 /// Synthesizes text on-device with tiny-voca, plays it, and publishes the
 /// word currently being spoken so the UI can highlight it.
 class NarrationController {
-  NarrationController({
-    this._phonemizer,
-    this._engine,
-    AudioPlayer? player,
-  }) : _player = player ?? AudioPlayer();
+  NarrationController({this._phonemizer, this._engine, AudioPlayer? player})
+    : _player = player ?? AudioPlayer();
 
   final Phonemizer? _phonemizer;
   final TinyVocaEngine? _engine;
+
+  /// One word list and one model for the whole app: loading them costs
+  /// seconds, so it happens once.
+  static Future<Phonemizer>? _sharedPhonemizer;
+  static final TinyVocaEngine _sharedEngine = TinyVocaEngine();
+
+  Future<({Phonemizer phonemizer, TinyVocaEngine engine})> _voice() async {
+    final TinyVocaEngine engine = _engine ?? _sharedEngine;
+    final Future<Phonemizer> phonemizer = _phonemizer != null
+        ? Future<Phonemizer>.value(_phonemizer)
+        : _sharedPhonemizer ??= Phonemizer.load().onError((
+            Object error,
+            StackTrace stack,
+          ) {
+            _sharedPhonemizer = null; // let the next attempt retry
+            Error.throwWithStackTrace(error, stack);
+          });
+    final Phonemizer loaded = await phonemizer;
+    await engine.initialize();
+    return (phonemizer: loaded, engine: engine);
+  }
+
+  /// Loads the voice ahead of the first [speak].
+  Future<void> warmUp() async {
+    await _voice();
+  }
   final AudioPlayer _player;
 
   final ValueNotifier<NarrationSnapshot> state =
       ValueNotifier<NarrationSnapshot>(
-    const NarrationSnapshot(status: NarrationStatus.idle),
-  );
+        const NarrationSnapshot(status: NarrationStatus.idle),
+      );
 
   /// Invoked when playback reaches the end of the utterance naturally
   /// (not after [stop]), so the reader can auto-advance the page.
@@ -68,6 +91,10 @@ class NarrationController {
   int _current = -1;
   bool _disposed = false;
 
+  /// Bumped by [stop], so speech still being synthesized when the user
+  /// stops is discarded instead of starting afterwards.
+  int _generation = 0;
+
   /// Word index at which each sentence of the current utterance starts.
   List<int> _sentenceStarts = <int>[];
 
@@ -78,18 +105,19 @@ class NarrationController {
   }) async {
     if (text.trim().isEmpty) return;
     await stop();
+    final int run = _generation;
     _publish(NarrationStatus.preparing);
     try {
-      final Phonemizer phonemizer = _phonemizer ?? await Phonemizer.load();
-      final TinyVocaEngine engine = _engine ?? TinyVocaEngine();
-      await engine.initialize();
+      final (:Phonemizer phonemizer, :TinyVocaEngine engine) = await _voice();
 
-      final String key = sha256.convert(utf8.encode('$text|${voice.name}|$speed')).toString();
+      final String key = sha256
+          .convert(utf8.encode('$text|${voice.name}|$speed'))
+          .toString();
       Uint8List? wav = _cache[key];
       List<SpokenWord> words = <SpokenWord>[];
       if (wav == null) {
-        final ({List<PhonemeInput> chunks, List<int> sentenceWordCounts}) built =
-            await _chunks(phonemizer, text);
+        final ({List<PhonemeInput> chunks, List<int> sentenceWordCounts})
+        built = await _chunks(phonemizer, text);
         final List<PhonemeInput> inputs = built.chunks;
         _sentenceStarts = sentenceStarts(built.sentenceWordCounts);
         final BytesBuilder audio = BytesBuilder(copy: false);
@@ -106,11 +134,13 @@ class NarrationController {
           // Skip the 44-byte WAV header when joining chunks.
           audio.add(Uint8List.sublistView(chunk, 44));
           for (final timing in result.wordTimings(input)) {
-            timings.add(SpokenWord(
-              timing.word.isEmpty ? '' : timing.word,
-              timing.start + offset,
-              timing.end + offset,
-            ));
+            timings.add(
+              SpokenWord(
+                timing.word.isEmpty ? '' : timing.word,
+                timing.start + offset,
+                timing.end + offset,
+              ),
+            );
           }
           offset += result.audio.length / result.sampleRate;
         }
@@ -130,12 +160,10 @@ class NarrationController {
       } else {
         words = _cachedWords[key] ?? <SpokenWord>[];
         // Cached utterances still need sentence bounds for skipping.
-        _sentenceStarts = sentenceStarts(
-          _sentenceCounts(phonemizer, text),
-        );
+        _sentenceStarts = sentenceStarts(_sentenceCounts(phonemizer, text));
       }
 
-      if (_disposed) return;
+      if (_disposed || run != _generation) return;
       _words = words;
       _current = -1;
       _positionSubscription?.cancel();
@@ -149,7 +177,7 @@ class NarrationController {
       await _player.play(BytesSource(wav));
       if (!_disposed) _publish(NarrationStatus.playing);
     } on Object catch (error) {
-      if (!_disposed) {
+      if (!_disposed && run == _generation) {
         state.value = NarrationSnapshot(
           status: NarrationStatus.idle,
           words: _words,
@@ -220,7 +248,8 @@ class NarrationController {
         out.addAll(_splitTokens(input));
         continue;
       }
-      if (current.ids.isNotEmpty && current.ids.length + input.ids.length > 320) {
+      if (current.ids.isNotEmpty &&
+          current.ids.length + input.ids.length > 320) {
         out.add(current);
         current = const PhonemeInput(ids: <int>[], stress: <int>[]);
       }
@@ -353,12 +382,14 @@ class NarrationController {
           if (input.wordEnds[i] > start && input.wordEnds[i] <= end)
             (i < input.words.length ? input.words[i] : ''),
       ];
-      out.add(PhonemeInput(
-        ids: ids,
-        stress: stress,
-        wordEnds: wordEnds,
-        words: words,
-      ));
+      out.add(
+        PhonemeInput(
+          ids: ids,
+          stress: stress,
+          wordEnds: wordEnds,
+          words: words,
+        ),
+      );
       start = end;
     }
     return out;
@@ -396,6 +427,7 @@ class NarrationController {
   }
 
   Future<void> stop() async {
+    _generation++;
     await _positionSubscription?.cancel();
     _positionSubscription = null;
     await _completionSubscription?.cancel();

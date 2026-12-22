@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../data/book.dart';
 import '../../../data/library_repository.dart';
+import '../../settings/appearance.dart';
 import '../reader_settings.dart';
 import '../reader_settings_sheet.dart';
 import 'book_text.dart';
+import '../page_drag_curl.dart';
 import 'curl_pager.dart';
 import 'paginator.dart';
 
@@ -46,6 +48,8 @@ class _CurlReaderScreenState extends State<CurlReaderScreen> {
   int _page = 0;
   int? _resumeChar;
   Timer? _saveTimer;
+  int _generation = 0;
+  bool _countReady = false;
 
   @override
   void initState() {
@@ -113,17 +117,12 @@ class _CurlReaderScreenState extends State<CurlReaderScreen> {
         : _pageList(_chapter)[_page].charStart;
     _pages.clear();
     _pageStyle = null;
+    _countReady = false;
     setState(() {});
   }
 
-  ({Color background, Color text}) _colors(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return widget.settings.value.colors ??
-        (
-          background: theme.colorScheme.surface,
-          text: theme.colorScheme.onSurface,
-        );
-  }
+  ({Color background, Color text}) _colors(BuildContext context) =>
+      widget.settings.value.colorsFor(Theme.of(context).brightness);
 
   PageStyle _styleFor(Size area, Color text) {
     final double scale = widget.settings.value.fontScale;
@@ -143,6 +142,22 @@ class _CurlReaderScreenState extends State<CurlReaderScreen> {
       ),
       paragraphGap: 10 * scale,
     );
+  }
+
+  /// Lays out every chapter in the background, one per turn of the event
+  /// loop, so the whole-book page count appears without freezing the UI.
+  Future<void> _paginateAll() async {
+    final int generation = ++_generation;
+    for (int i = 0; i < _chapters.length; i++) {
+      await Future<void>.delayed(Duration.zero);
+      if (!mounted || generation != _generation) {
+        return;
+      }
+      _pageList(i);
+    }
+    if (mounted && generation == _generation) {
+      setState(() => _countReady = true);
+    }
   }
 
   List<BookPage> _pageList(int chapter) {
@@ -183,10 +198,37 @@ class _CurlReaderScreenState extends State<CurlReaderScreen> {
       style: _pageStyle!,
       margin: _margin,
       background: colors.background,
-      footer:
-          '${at.chapter + 1} / ${_chapters.length}  ·  '
-          '${at.page + 1} / ${pages.length}',
-      footerColor: colors.text.withValues(alpha: 0.5),
+    );
+  }
+
+  /// "Page 12 of 87" once every chapter is laid out; until then the page
+  /// within the chapter.
+  Widget _pageCounter(_PageColors colors, int chapterPages) {
+    String label = 'Page ${_page + 1} of $chapterPages in this chapter';
+    if (_countReady) {
+      int before = 0;
+      int total = 0;
+      for (int i = 0; i < _chapters.length; i++) {
+        final int n = _pageList(i).length;
+        if (i < _chapter) {
+          before += n;
+        }
+        total += n;
+      }
+      label = 'Page ${before + _page + 1} of $total';
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      color: colors.background,
+      child: Text(
+        '$label  ·  Chapter ${_chapter + 1} of ${_chapters.length}',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 13,
+          color: colors.text.withValues(alpha: 0.65),
+        ),
+      ),
     );
   }
 
@@ -239,6 +281,7 @@ class _CurlReaderScreenState extends State<CurlReaderScreen> {
       appBar: AppBar(
         title: Text(widget.book.title, overflow: TextOverflow.ellipsis),
         actions: <Widget>[
+          const BrightnessToggle(),
           IconButton(
             tooltip: 'Reading settings',
             icon: const Icon(Icons.tune_outlined),
@@ -247,7 +290,8 @@ class _CurlReaderScreenState extends State<CurlReaderScreen> {
         ],
       ),
       backgroundColor: colors.background,
-      body: _body(colors),
+      // Keeps the page counter above the system navigation bar.
+      body: SafeArea(top: false, child: _body(colors)),
     );
   }
 
@@ -273,6 +317,8 @@ class _CurlReaderScreenState extends State<CurlReaderScreen> {
         if (_pageStyle != style) {
           _pageStyle = style;
           _pages.clear();
+          _countReady = false;
+          unawaited(_paginateAll());
         }
         final List<BookPage> pages = _pageList(_chapter);
         final int? resume = _resumeChar;
@@ -281,13 +327,20 @@ class _CurlReaderScreenState extends State<CurlReaderScreen> {
           _page = pages.lastIndexWhere((BookPage p) => p.charStart <= resume);
         }
         _page = _page.clamp(0, pages.length - 1);
-        return CurlPager(
-          controller: _pager,
-          paper: colors.background,
-          current: _pageAt((chapter: _chapter, page: _page), colors)!,
-          next: _pageAt(_neighbour(true), colors),
-          previous: _pageAt(_neighbour(false), colors),
-          onTurned: _turned,
+        return Column(
+          children: <Widget>[
+            Expanded(
+              child: CurlPager(
+                controller: _pager,
+                paper: pageBackFor(colors.background),
+                current: _pageAt((chapter: _chapter, page: _page), colors)!,
+                next: _pageAt(_neighbour(true), colors),
+                previous: _pageAt(_neighbour(false), colors),
+                onTurned: _turned,
+              ),
+            ),
+            _pageCounter(colors, pages.length),
+          ],
         );
       },
     );
@@ -310,16 +363,12 @@ class _PageView extends StatelessWidget {
     required this.style,
     required this.margin,
     required this.background,
-    required this.footer,
-    required this.footerColor,
   });
 
   final BookPage page;
   final PageStyle style;
   final EdgeInsets margin;
   final Color background;
-  final String footer;
-  final Color footerColor;
 
   @override
   Widget build(BuildContext context) {
@@ -338,16 +387,6 @@ class _PageView extends StatelessWidget {
                     child: Text(f.text, style: style.styleOf(f.kind)),
                   ),
               ],
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 6,
-            child: Text(
-              footer,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: footerColor),
             ),
           ),
         ],

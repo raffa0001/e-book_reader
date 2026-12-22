@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -41,18 +42,25 @@ class TinyVocaEngine {
   Future<void> _init() async {
     OrtEnv.instance.init();
     final File file = modelFile ?? await _materializeAsset();
-    final OrtSessionOptions opts = options ?? OrtSessionOptions()
+    final OrtSessionOptions? given = options;
+    // Creating the session reads and optimizes the whole model: off the UI
+    // isolate, then adopted here by address.
+    _session = given != null
+        ? OrtSession.fromFile(file, given)
+        : OrtSession.fromAddress(await _createSession(file.path));
+  }
+
+  static Future<int> _createSession(String path) => Isolate.run(() {
+    OrtEnv.instance.init();
+    final OrtSessionOptions opts = OrtSessionOptions()
       ..setIntraOpNumThreads(2)
       ..setSessionGraphOptimizationLevel(GraphOptimizationLevel.ortEnableAll);
     try {
-      _session = OrtSession.fromFile(file, opts);
-    } on Object {
-      if (options == null) {
-        opts.release();
-      }
-      rethrow;
+      return OrtSession.fromFile(File(path), opts).address;
+    } finally {
+      opts.release();
     }
-  }
+  });
 
   Future<File> _materializeAsset() async {
     final Directory dir =
@@ -84,26 +92,35 @@ class TinyVocaEngine {
     await initialize();
     final OrtSession session = _session!;
     if (input.ids.isEmpty) {
-      return SynthesisResult(
-        audio: Float32List(0),
-        durations: <int>[],
-      );
+      return SynthesisResult(audio: Float32List(0), durations: <int>[]);
     }
     final double safeSpeed = speed.clamp(0.7, 1.5).toDouble();
 
     final List<OrtValue> inputs = <OrtValue>[
+      OrtValueTensor.createTensorWithDataList(Int64List.fromList(input.ids), [
+        1,
+        input.ids.length,
+      ]),
       OrtValueTensor.createTensorWithDataList(
-          Int64List.fromList(input.ids), [1, input.ids.length]),
+        Int64List.fromList(input.stress),
+        [1, input.stress.length],
+      ),
       OrtValueTensor.createTensorWithDataList(
-          Int64List.fromList(input.stress), [1, input.stress.length]),
+        Int64List.fromList(<int>[voice.voiceIndex]),
+        [1],
+      ),
       OrtValueTensor.createTensorWithDataList(
-          Int64List.fromList(<int>[voice.voiceIndex]), [1]),
+        Float32List.fromList(<double>[safeSpeed]),
+        [1],
+      ),
       OrtValueTensor.createTensorWithDataList(
-          Float32List.fromList(<double>[safeSpeed]), [1]),
+        Float32List.fromList(<double>[pitchShift]),
+        [1],
+      ),
       OrtValueTensor.createTensorWithDataList(
-          Float32List.fromList(<double>[pitchShift]), [1]),
-      OrtValueTensor.createTensorWithDataList(
-          Float32List.fromList(<double>[pitchRange]), [1]),
+        Float32List.fromList(<double>[pitchRange]),
+        [1],
+      ),
     ];
     final OrtRunOptions runOptions = OrtRunOptions();
     try {

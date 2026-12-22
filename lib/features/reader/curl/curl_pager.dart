@@ -53,7 +53,7 @@ class CurlPager extends StatefulWidget {
 
 class _CurlPagerState extends State<CurlPager>
     with SingleTickerProviderStateMixin {
-  static const double _slop = 12;
+  static const double _slop = 30;
   static const double _tilt = 0.12;
 
   late final AnimationController _anim;
@@ -87,25 +87,34 @@ class _CurlPagerState extends State<CurlPager>
               _finger = Offset.lerp(
                 _from,
                 _to,
-                Curves.easeOutCubic.transform(_anim.value),
+                Curves.easeOutQuad.transform(_anim.value),
               )!;
             });
           })
           ..addStatusListener((AnimationStatus status) {
-            if (status != AnimationStatus.completed) {
-              return;
-            }
-            final bool commit = _commit;
-            final bool forward = _dir < 0;
-            setState(() {
-              _active = false;
-              _animating = false;
-              _commit = false;
-            });
-            if (commit) {
-              widget.onTurned(forward);
+            if (status == AnimationStatus.completed) {
+              _finish();
             }
           });
+  }
+
+  /// Ends the running release animation now, turning the page if it was
+  /// committed. Lets the next swipe or tap start without waiting.
+  void _finish() {
+    if (!_animating) {
+      return;
+    }
+    _anim.stop();
+    final bool commit = _commit;
+    final bool forward = _dir < 0;
+    setState(() {
+      _active = false;
+      _animating = false;
+      _commit = false;
+    });
+    if (commit) {
+      widget.onTurned(forward);
+    }
   }
 
   @override
@@ -124,10 +133,21 @@ class _CurlPagerState extends State<CurlPager>
     super.dispose();
   }
 
+  /// Finger position at which the fold has left the screen entirely: the
+  /// fold sits halfway between grab point and finger, so the finger must
+  /// travel past the opposite edge by the distance already between them.
+  Offset _farFinger(double y) => Offset(
+    _dir < 0
+        ? -_origin.dx - _size.width * 0.2
+        : 2 * _size.width - _origin.dx + _size.width * 0.2,
+    y,
+  );
+
   Widget? _target(double dir) => dir < 0 ? widget.next : widget.previous;
 
   void _autoTurn(bool forward) {
-    if (_animating || _active || _target(forward ? -1 : 1) == null) {
+    _finish();
+    if (_active || _target(forward ? -1 : 1) == null) {
       return;
     }
     final double y = _size.height * 0.5;
@@ -135,7 +155,7 @@ class _CurlPagerState extends State<CurlPager>
     _origin = Offset(forward ? _size.width - 6 : 6, y);
     _finger = _origin;
     _from = _origin;
-    _to = Offset(forward ? -_size.width * 0.1 : _size.width * 1.1, y);
+    _to = _farFinger(y);
     _startRelease(commit: true);
   }
 
@@ -145,7 +165,11 @@ class _CurlPagerState extends State<CurlPager>
       _animating = true;
       _commit = commit;
     });
+    final double travel = (_to - _from).distance;
     _anim
+      ..duration = Duration(
+        milliseconds: (travel / _size.width * 260).round().clamp(180, 480),
+      )
       ..reset()
       ..forward();
   }
@@ -155,9 +179,7 @@ class _CurlPagerState extends State<CurlPager>
       _rejected = true;
       return;
     }
-    if (_animating) {
-      return;
-    }
+    _finish();
     _pointer = e.pointer;
     _origin = e.localPosition;
     _finger = e.localPosition;
@@ -217,11 +239,10 @@ class _CurlPagerState extends State<CurlPager>
     final double d = _finger.dx - _origin.dx;
     final bool commit =
         e is PointerUpEvent &&
-        (d.abs() > _size.width * 0.2 || vx * _dir > 700 && d.abs() > 24);
+        (d.abs() >= _size.width * 0.25 ||
+            vx * _dir > 1200 && d.abs() > _size.width * 0.12);
     _from = _finger;
-    _to = commit
-        ? Offset(_dir < 0 ? -_size.width * 0.1 : _size.width * 1.1, _finger.dy)
-        : _origin;
+    _to = commit ? _farFinger(_finger.dy) : _origin;
     _startRelease(commit: commit);
   }
 

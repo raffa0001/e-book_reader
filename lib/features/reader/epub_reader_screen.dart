@@ -10,7 +10,10 @@ import 'package:material_ui/material_ui.dart';
 import '../audio/tiny_voca/narration_controller.dart';
 import '../audio/tiny_voca/synthesis.dart';
 import '../dictionary/dictionary_service.dart';
+import '../settings/appearance.dart';
+import 'narration_bar.dart';
 import 'page_drag_curl.dart';
+import '../dictionary/word_bubble.dart';
 import '../dictionary/word_meaning_sheet.dart';
 import '../translation/translation_cache.dart';
 import '../translation/translation_sheet.dart';
@@ -76,6 +79,44 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   DateTime? _lastDragEnd;
   bool _dragging = false;
 
+  /// The read-aloud player is showing; loading and starting drive its
+  /// spinner before the narration itself reports anything.
+  bool _barOpen = false;
+  bool _loadingVoice = false;
+  bool _starting = false;
+
+  /// Where the page was last touched: the long press that made a selection,
+  /// which is where its meaning bubble goes.
+  Offset _lastTouch = Offset.zero;
+
+  static const MethodChannel _swipeGuard = MethodChannel(
+    'ebooks/swipe_guard',
+  );
+
+  /// Asks Android to ignore short sideways flicks while pages are on screen.
+  void _guardSwipes(bool on) {
+    unawaited(
+      _swipeGuard
+          .invokeMethod<void>('set', on)
+          .catchError((Object _) {}), // not Android, or a test host
+    );
+  }
+
+  /// App brightness, which picks the default cream page's shade.
+  Brightness _brightness = Brightness.light;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final Brightness brightness = Theme.of(context).brightness;
+    if (brightness != _brightness) {
+      _brightness = brightness;
+      if (_publication != null) {
+        _applyPreferences();
+      }
+    }
+  }
+
   static const List<SelectionAction> _selectionActions = <SelectionAction>[
     SelectionAction(id: 'copy', title: 'Copy'),
     SelectionAction(id: 'define', title: 'Meaning'),
@@ -87,6 +128,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     super.initState();
     _narration.onCompleted = _onNarrationCompleted;
     widget.settings.addListener(_onSettingsChanged);
+    _guardSwipes(widget.settings.value.epubLayout == EpubLayout.paginated);
     _ttsSubscription = _readium.onTimebasedPlayerStateChanged.listen((
       ReadiumTimebasedState state,
     ) {
@@ -142,7 +184,9 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   }
 
   EPUBPreferences _preferences(ReaderSettings settings) {
-    final ({Color background, Color text})? colors = settings.colors;
+    final ({Color background, Color text}) colors = settings.colorsFor(
+      _brightness,
+    );
     return EPUBPreferences(
       scroll: settings.epubLayout == EpubLayout.scroll,
       columnCount: settings.epubLayout == EpubLayout.scroll
@@ -151,11 +195,10 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                 ? EpubColumnCount.two
                 : EpubColumnCount.one),
       fontSize: settings.fontScale,
-      backgroundColor: colors?.background,
-      textColor: colors?.text,
-      // Publisher styles override font size/colors, so only respect them when
-      // the user has not chosen a theme.
-      publisherStyles: colors == null ? null : false,
+      backgroundColor: colors.background,
+      textColor: colors.text,
+      // Publisher styles would override the page colors.
+      publisherStyles: false,
     );
   }
 
@@ -196,6 +239,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   }
 
   void _onSettingsChanged() {
+    _guardSwipes(widget.settings.value.epubLayout == EpubLayout.paginated);
     _applyPreferences();
     if (mounted) {
       setState(() {});
@@ -397,11 +441,12 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   }
 
   void _showWordMeaning(String word) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (BuildContext context) =>
-          WordMeaningSheet(word: word, service: widget.dictionaryService),
+    unawaited(
+      showWordBubble(
+        context,
+        anchor: _lastTouch,
+        child: WordMeaningSheet(word: word, service: widget.dictionaryService),
+      ),
     );
   }
 
@@ -417,20 +462,6 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     final String fromWord = chapter.substring(index);
     _pendingReadText = fromWord;
     await _speakOnDevice(fromWord);
-    if (mounted) {
-      unawaited(_showReadAloud());
-    }
-  }
-
-  Future<void> _speakOnDevice(String text) async {
-    final ReaderSettings settings = widget.settings.value;
-    final TinyVocaVoice voice =
-        TinyVocaVoice.values[settings.tinyVocaVoice.clamp(
-          0,
-          TinyVocaVoice.values.length - 1,
-        )];
-    _lastSpokenText = text;
-    await _narration.speak(text, voice: voice, speed: settings.tinyVocaSpeed);
   }
 
   /// First case-insensitive occurrence of [word] as a standalone run.
@@ -458,6 +489,116 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
 
   /// Opens the single read-aloud sheet without starting playback: the user
   /// picks an engine and voice, then presses Play when ready.
+  /// The speaker button: open the player (nothing plays yet), or close it
+  /// and stop whatever is being read.
+  Future<void> _toggleReading() async {
+    if (_barOpen || _ttsEnabled) {
+      setState(() {
+        _barOpen = false;
+        _starting = false;
+      });
+      if (_ttsEnabled) {
+        await _stopTts();
+      }
+      await _narration.stop();
+      return;
+    }
+    setState(() {
+      _barOpen = true;
+      _loadingVoice = true;
+    });
+    try {
+      // Let the bar paint before any loading starts.
+      await WidgetsBinding.instance.endOfFrame;
+      await _narration.warmUp();
+    } on Object catch (error) {
+      _message('Could not load the voice: $error');
+    }
+    if (mounted) {
+      setState(() => _loadingVoice = false);
+    }
+  }
+
+  /// Play pressed while nothing is loaded into the player yet.
+  Future<void> _startReading() async {
+    setState(() => _starting = true);
+    final String text = await _loadNarrationText();
+    // Closed while the page text was being fetched.
+    if (!mounted || !_starting) {
+      return;
+    }
+    setState(() => _starting = false);
+    await _speakOnDevice(text);
+  }
+
+  Future<void> _speakOnDevice(String text) async {
+    if (text.trim().isEmpty) {
+      _message('Nothing to read on this page.');
+      return;
+    }
+    final ReaderSettings settings = widget.settings.value;
+    _lastSpokenText = text;
+    if (mounted && !_barOpen) {
+      setState(() => _barOpen = true);
+    }
+    await _narration.speak(
+      text,
+      voice:
+          TinyVocaVoice.values[settings.tinyVocaVoice.clamp(
+            0,
+            TinyVocaVoice.values.length - 1,
+          )],
+      speed: settings.tinyVocaSpeed,
+    );
+    final Object? error = _narration.state.value.error;
+    if (error != null && mounted) {
+      _message('Could not read aloud: $error');
+    }
+  }
+
+  /// The player under the page, shown only while something is being read.
+  Widget _buildNarrationBar() {
+    return ValueListenableBuilder<NarrationSnapshot>(
+      valueListenable: _narration.state,
+      builder: (BuildContext context, NarrationSnapshot snapshot, Widget? _) {
+        final bool phone = _ttsEnabled;
+        if (!phone && !_barOpen) {
+          return const SizedBox.shrink();
+        }
+        final bool phonePlaying = _ttsState == TimebasedState.playing;
+        return NarrationBar(
+          loading: !phone && _loadingVoice,
+          status: !phone && _starting
+              ? NarrationStatus.preparing
+              : phone
+              ? (phonePlaying
+                    ? NarrationStatus.playing
+                    : NarrationStatus.paused)
+              : snapshot.status,
+          words: phone ? const <SpokenWord>[] : snapshot.words,
+          current: phone ? -1 : snapshot.current,
+          onPlayPause: () => unawaited(
+            phone
+                ? (phonePlaying ? _readium.pause() : _resumeTts())
+                : switch (snapshot.status) {
+                    NarrationStatus.playing => _narration.pause(),
+                    NarrationStatus.paused => _narration.resume(),
+                    _ => _startReading(),
+                  },
+          ),
+          onPrevious: () => unawaited(
+            phone ? _readium.previous() : _narration.skipSentence(-1),
+          ),
+          onNext: () => unawaited(
+            phone ? _readium.next() : _narration.skipSentence(1),
+          ),
+          onSettings: () => unawaited(_showReadAloud()),
+          onClose: () => unawaited(_toggleReading()),
+        );
+      },
+    );
+  }
+
   Future<void> _showReadAloud() async {
     final ReaderSettings settings = widget.settings.value;
     final List<String> languages =
@@ -643,6 +784,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     _locatorSubscription?.cancel();
     _ttsSubscription?.cancel();
     widget.settings.removeListener(_onSettingsChanged);
+    _guardSwipes(false);
     _persist();
     if (_ttsEnabled) {
       unawaited(_readium.stop());
@@ -666,7 +808,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                   ? Icons.volume_up
                   : Icons.volume_up_outlined,
             ),
-            onPressed: () => unawaited(_showReadAloud()),
+            onPressed: () => unawaited(_toggleReading()),
           ),
           IconButton(
             tooltip: 'Add bookmark',
@@ -678,6 +820,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
             icon: const Icon(Icons.translate),
             onPressed: () => unawaited(_showTranslate()),
           ),
+          const BrightnessToggle(),
           IconButton(
             tooltip: 'Reading settings',
             icon: const Icon(Icons.tune_outlined),
@@ -688,6 +831,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
       body: Column(
         children: <Widget>[
           Expanded(child: _buildBody()),
+          _buildNarrationBar(),
           _buildControls(),
         ],
       ),
@@ -709,7 +853,10 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     }
     // Edge zones above the native reader: pulling from a screen edge shows a
     // 2D page peel following the finger and turns the page on release.
-    return Stack(
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (PointerDownEvent e) => _lastTouch = e.position,
+      child: Stack(
       children: <Widget>[
         ReadiumReaderWidget(
           publication: publication,
@@ -722,7 +869,9 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
         // starts; the native WebView paging stays the single turn actor, so
         // the two never fight.
         PageDragCurl(
-          paperColor: Theme.of(context).colorScheme.surface,
+          paperColor: pageBackFor(
+            widget.settings.value.colorsFor(_brightness).background,
+          ),
           enabled: widget.settings.value.epubLayout == EpubLayout.paginated,
           onActiveChanged: (bool active) {
             _dragging = active;
@@ -733,6 +882,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
         ),
         TurnCurtain(trigger: _curtainTrigger, forward: _curtainForward),
       ],
+    ),
     );
   }
 

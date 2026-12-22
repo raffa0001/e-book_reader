@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 
@@ -15,19 +16,93 @@ class Phone {
   Phone withStress(int level) => Phone(symbol, level);
 
   @override
-  String toString() => '${stress == 1 ? 'ˈ' : stress == 2 ? 'ˌ' : ''}$symbol';
+  String toString() =>
+      '${stress == 1
+          ? 'ˈ'
+          : stress == 2
+          ? 'ˌ'
+          : ''}$symbol';
 }
 
 /// The vocabulary in config.json (append-only; the acoustic model depends on
 /// the ids). Kept here so the phonemizer never needs the model file parsed.
 const List<String> kVocab = <String>[
-  '<pad>', '<bos>', '<eos>', '<sp>', '<unk>',
-  ',', '.', '?', '!', ';', ':', '"', "'", '(', ')', '—', '…',
-  'p', 'b', 't', 'd', 'k', 'ɡ', 'f', 'v', 'θ', 'ð', 's', 'z', 'ʃ', 'ʒ',
-  'h', 'm', 'n', 'ŋ', 'l', 'ɹ', 'j', 'w', 'tʃ', 'dʒ', 'ɾ', 'ʔ',
-  'ə', 'ɐ', 'ɚ', 'ᵻ', 'ɪ', 'i', 'iː', 'ɛ', 'æ', 'ʌ', 'ɑː', 'ɔ', 'ɔː',
-  'ʊ', 'uː', 'ɜː', 'eɪ', 'aɪ', 'ɔɪ', 'oʊ', 'aʊ', 'iə', 'oː',
-  'ɑːɹ', 'ɔːɹ', 'oːɹ', 'ɪɹ', 'ɛɹ', 'ʊɹ', 'aɪɚ', 'aɪə', 'əl', 'n̩',
+  '<pad>',
+  '<bos>',
+  '<eos>',
+  '<sp>',
+  '<unk>',
+  ',',
+  '.',
+  '?',
+  '!',
+  ';',
+  ':',
+  '"',
+  "'",
+  '(',
+  ')',
+  '—',
+  '…',
+  'p',
+  'b',
+  't',
+  'd',
+  'k',
+  'ɡ',
+  'f',
+  'v',
+  'θ',
+  'ð',
+  's',
+  'z',
+  'ʃ',
+  'ʒ',
+  'h',
+  'm',
+  'n',
+  'ŋ',
+  'l',
+  'ɹ',
+  'j',
+  'w',
+  'tʃ',
+  'dʒ',
+  'ɾ',
+  'ʔ',
+  'ə',
+  'ɐ',
+  'ɚ',
+  'ᵻ',
+  'ɪ',
+  'i',
+  'iː',
+  'ɛ',
+  'æ',
+  'ʌ',
+  'ɑː',
+  'ɔ',
+  'ɔː',
+  'ʊ',
+  'uː',
+  'ɜː',
+  'eɪ',
+  'aɪ',
+  'ɔɪ',
+  'oʊ',
+  'aʊ',
+  'iə',
+  'oː',
+  'ɑːɹ',
+  'ɔːɹ',
+  'oːɹ',
+  'ɪɹ',
+  'ɛɹ',
+  'ʊɹ',
+  'aɪɚ',
+  'aɪə',
+  'əl',
+  'n̩',
 ];
 
 /// dizione's sentence-level phonemizer, ported to Dart. The reference GRU and
@@ -37,16 +112,46 @@ const List<String> kVocab = <String>[
 class Phonemizer {
   Phonemizer._();
 
+  ///
+  /// Parsing the lexicon takes long enough to freeze the screen, so the
+  /// assets are read here and everything is built on a background isolate.
   static Future<Phonemizer> load() async {
-    final Phonemizer p = Phonemizer._();
-    await p._init();
-    return p;
+    final Map<String, String> texts = <String, String>{
+      for (final String name in _tables)
+        name: await rootBundle.loadString('assets/tiny_voca/$name'),
+    };
+    return _buildInBackground(texts, await G2pModel.loadBytes());
   }
+
+  static const List<String> _tables = <String>[
+    'lexicon.tsv',
+    'letters.txt',
+    'exceptions.txt',
+    'function_words.txt',
+    'abbreviations.txt',
+  ];
+
+  // A separate function so the isolate's closure captures only the raw data.
+  static Future<Phonemizer> _buildInBackground(
+    Map<String, String> texts,
+    G2pBytes g2p,
+  ) => Isolate.run(() async {
+    final Phonemizer p = Phonemizer._();
+    await p._init(G2pModel.fromBytes(g2p), (String name) async => texts[name]!);
+    return p;
+  });
 
   /// Dev/host constructor: load the loose files instead of the asset bundle.
   static Future<Phonemizer> fromDirectory(Directory assets) async {
     final Phonemizer p = Phonemizer._();
-    await p._init(assets);
+    await p._init(
+      G2pModel.fromFiles(
+        configFile: File('${assets.path}/g2p.json'),
+        manifestFile: File('${assets.path}/g2p_manifest.json'),
+        binFile: File('${assets.path}/g2p.bin'),
+      ),
+      (String name) => File('${assets.path}/$name').readAsString(),
+    );
     return p;
   }
 
@@ -55,22 +160,14 @@ class Phonemizer {
   final Map<String, List<Phone>> _exceptions = <String, List<Phone>>{};
   final Map<String, List<Phone>> _letters = <String, List<Phone>>{};
   final Map<String, _FunctionWord> _functions = <String, _FunctionWord>{};
-  final Map<String, List<String>> _abbreviationWords =
-      <String, List<String>>{};
+  final Map<String, List<String>> _abbreviationWords = <String, List<String>>{};
   final Map<String, List<Phone>> _cache = <String, List<Phone>>{};
 
-  Future<void> _init([Directory? dir]) async {
-    Future<String> text(String name) => dir != null
-        ? File('${dir.path}/$name').readAsString()
-        : rootBundle.loadString('assets/tiny_voca/$name');
-
-    _g2p = dir != null
-        ? G2pModel.fromFiles(
-            configFile: File('${dir.path}/g2p.json'),
-            manifestFile: File('${dir.path}/g2p_manifest.json'),
-            binFile: File('${dir.path}/g2p.bin'),
-          )
-        : await G2pModel.load();
+  Future<void> _init(
+    G2pModel g2p,
+    Future<String> Function(String name) text,
+  ) async {
+    _g2p = g2p;
 
     final String lexicon = await text('lexicon.tsv');
     for (final String line in lexicon.split('\n')) {
@@ -111,10 +208,13 @@ class Phonemizer {
     for (final String raw in text.split('\n')) {
       final String line = raw.trim();
       if (line.isEmpty || line.startsWith('#')) continue;
-      visit(line.split(RegExp(r'\t+| {2,}'))
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toList());
+      visit(
+        line
+            .split(RegExp(r'\t+| {2,}'))
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList(),
+      );
     }
   }
 
@@ -150,21 +250,56 @@ class Phonemizer {
   }
 
   static const Map<String, String> _consonants = <String, String>{
-    'B': 'b', 'CH': 'tʃ', 'D': 'd', 'DH': 'ð', 'F': 'f', 'G': 'ɡ',
-    'HH': 'h', 'JH': 'dʒ', 'K': 'k', 'L': 'l', 'M': 'm', 'N': 'n',
-    'NG': 'ŋ', 'P': 'p', 'R': 'ɹ', 'S': 's', 'SH': 'ʃ', 'T': 't',
-    'TH': 'θ', 'V': 'v', 'W': 'w', 'Y': 'j', 'Z': 'z', 'ZH': 'ʒ',
+    'B': 'b',
+    'CH': 'tʃ',
+    'D': 'd',
+    'DH': 'ð',
+    'F': 'f',
+    'G': 'ɡ',
+    'HH': 'h',
+    'JH': 'dʒ',
+    'K': 'k',
+    'L': 'l',
+    'M': 'm',
+    'N': 'n',
+    'NG': 'ŋ',
+    'P': 'p',
+    'R': 'ɹ',
+    'S': 's',
+    'SH': 'ʃ',
+    'T': 't',
+    'TH': 'θ',
+    'V': 'v',
+    'W': 'w',
+    'Y': 'j',
+    'Z': 'z',
+    'ZH': 'ʒ',
   };
   static const Map<String, String> _vowels = <String, String>{
-    'AA': 'ɑː', 'AE': 'æ', 'AH': 'ʌ', 'AO': 'ɔː', 'AW': 'aʊ',
-    'AY': 'aɪ', 'EH': 'ɛ', 'ER': 'ɜː', 'EY': 'eɪ', 'IH': 'ɪ',
-    'IY': 'iː', 'OW': 'oʊ', 'OY': 'ɔɪ', 'UH': 'ʊ', 'UW': 'uː',
+    'AA': 'ɑː',
+    'AE': 'æ',
+    'AH': 'ʌ',
+    'AO': 'ɔː',
+    'AW': 'aʊ',
+    'AY': 'aɪ',
+    'EH': 'ɛ',
+    'ER': 'ɜː',
+    'EY': 'eɪ',
+    'IH': 'ɪ',
+    'IY': 'iː',
+    'OW': 'oʊ',
+    'OY': 'ɔɪ',
+    'UH': 'ʊ',
+    'UW': 'uː',
   };
 
   /// Pragmatic ARPABET conversion for G2P output. The full convert.py rule
   /// stack needs align.json letter runs; this keeps stress and the phone
   /// inventory so the acoustic model still gets valid input.
-  static List<Phone> _fromArpabet(List<String> symbols, {bool promote = false}) {
+  static List<Phone> _fromArpabet(
+    List<String> symbols, {
+    bool promote = false,
+  }) {
     final List<Phone> out = <Phone>[];
     for (final String s in symbols) {
       final String tail = s.isEmpty ? '' : s[s.length - 1];
@@ -209,10 +344,13 @@ class Phonemizer {
     }
     phones ??= _fromArpabet(_g2p.predict(word), promote: true);
     if (phones.isEmpty) {
-      phones = word.split('').where((c) => _letters.containsKey(c)).fold(
-        <Phone>[],
-        (List<Phone> acc, String c) => <Phone>[...acc, ..._letters[c]!],
-      );
+      phones = word
+          .split('')
+          .where((c) => _letters.containsKey(c))
+          .fold(
+            <Phone>[],
+            (List<Phone> acc, String c) => <Phone>[...acc, ..._letters[c]!],
+          );
     }
     if (phones.isNotEmpty && !phones.any((Phone p) => p.stress == 1)) {
       phones = _promote(phones);
@@ -290,18 +428,64 @@ class Phonemizer {
   }
 
   static const Set<String> _punctuation = <String>{
-    ',', '.', '?', '!', ';', ':', '"', "'", '(', ')', '—', '…',
+    ',',
+    '.',
+    '?',
+    '!',
+    ';',
+    ':',
+    '"',
+    "'",
+    '(',
+    ')',
+    '—',
+    '…',
   };
 
   // ---- sentence rules (dizione sentence.py, exact) ---------------------
 
   static const Set<String> _vowelSet = <String>{
-    'ə', 'ɐ', 'ɚ', 'ᵻ', 'ɪ', 'i', 'iː', 'ɛ', 'æ', 'ʌ', 'ɑː', 'ɔ', 'ɔː',
-    'ʊ', 'uː', 'ɜː', 'eɪ', 'aɪ', 'ɔɪ', 'oʊ', 'aʊ', 'iə', 'oː',
-    'ɑːɹ', 'ɔːɹ', 'oːɹ', 'ɪɹ', 'ɛɹ', 'ʊɹ', 'aɪɚ', 'aɪə', 'əl', 'n̩',
+    'ə',
+    'ɐ',
+    'ɚ',
+    'ᵻ',
+    'ɪ',
+    'i',
+    'iː',
+    'ɛ',
+    'æ',
+    'ʌ',
+    'ɑː',
+    'ɔ',
+    'ɔː',
+    'ʊ',
+    'uː',
+    'ɜː',
+    'eɪ',
+    'aɪ',
+    'ɔɪ',
+    'oʊ',
+    'aʊ',
+    'iə',
+    'oː',
+    'ɑːɹ',
+    'ɔːɹ',
+    'oːɹ',
+    'ɪɹ',
+    'ɛɹ',
+    'ʊɹ',
+    'aɪɚ',
+    'aɪə',
+    'əl',
+    'n̩',
   };
   static const Map<String, String> _splitR = <String, String>{
-    'ɑːɹ': 'ɑː', 'ɔːɹ': 'ɔː', 'oːɹ': 'oː', 'ɪɹ': 'ɪ', 'ɛɹ': 'ɛ', 'ʊɹ': 'ʊ',
+    'ɑːɹ': 'ɑː',
+    'ɔːɹ': 'ɔː',
+    'oːɹ': 'oː',
+    'ɪɹ': 'ɪ',
+    'ɛɹ': 'ɛ',
+    'ʊɹ': 'ʊ',
   };
   static const Set<String> _rhotics = <String>{'ɚ', 'ɜː', 'aɪɚ'};
   static const Set<String> _noLinkBefore = <String>{'and', 'or', 'if'};
@@ -398,31 +582,88 @@ class Phonemizer {
   // ---- pragmatic text normalization ------------------------------------
 
   final List<String> _ones = const <String>[
-    '', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight',
-    'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen',
-    'sixteen', 'seventeen', 'eighteen', 'nineteen',
+    '',
+    'one',
+    'two',
+    'three',
+    'four',
+    'five',
+    'six',
+    'seven',
+    'eight',
+    'nine',
+    'ten',
+    'eleven',
+    'twelve',
+    'thirteen',
+    'fourteen',
+    'fifteen',
+    'sixteen',
+    'seventeen',
+    'eighteen',
+    'nineteen',
   ];
   final List<String> _tens = const <String>[
-    '', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy',
-    'eighty', 'ninety',
+    '',
+    '',
+    'twenty',
+    'thirty',
+    'forty',
+    'fifty',
+    'sixty',
+    'seventy',
+    'eighty',
+    'ninety',
   ];
   static const List<String> _scales = <String>[
-    '', 'thousand', 'million', 'billion', 'trillion',
+    '',
+    'thousand',
+    'million',
+    'billion',
+    'trillion',
   ];
   static const List<String> _months = <String>[
-    'january', 'february', 'march', 'april', 'may', 'june', 'july',
-    'august', 'september', 'october', 'november', 'december',
+    'january',
+    'february',
+    'march',
+    'april',
+    'may',
+    'june',
+    'july',
+    'august',
+    'september',
+    'october',
+    'november',
+    'december',
   ];
   static const Map<String, String> _ordinals = <String, String>{
-    'one': 'first', 'two': 'second', 'three': 'third', 'four': 'fourth',
-    'five': 'fifth', 'six': 'sixth', 'seven': 'seventh', 'eight': 'eighth',
-    'nine': 'ninth', 'ten': 'tenth', 'eleven': 'eleventh',
-    'twelve': 'twelfth', 'thirteen': 'thirteenth', 'fourteen': 'fourteenth',
-    'fifteen': 'fifteenth', 'sixteen': 'sixteenth',
-    'seventeen': 'seventeenth', 'eighteen': 'eighteenth',
-    'nineteen': 'nineteenth', 'twenty': 'twentieth', 'thirty': 'thirtieth',
-    'forty': 'fortieth', 'fifty': 'fiftieth', 'sixty': 'sixtieth',
-    'seventy': 'seventieth', 'eighty': 'eightieth', 'ninety': 'ninetieth',
+    'one': 'first',
+    'two': 'second',
+    'three': 'third',
+    'four': 'fourth',
+    'five': 'fifth',
+    'six': 'sixth',
+    'seven': 'seventh',
+    'eight': 'eighth',
+    'nine': 'ninth',
+    'ten': 'tenth',
+    'eleven': 'eleventh',
+    'twelve': 'twelfth',
+    'thirteen': 'thirteenth',
+    'fourteen': 'fourteenth',
+    'fifteen': 'fifteenth',
+    'sixteen': 'sixteenth',
+    'seventeen': 'seventeenth',
+    'eighteen': 'eighteenth',
+    'nineteen': 'nineteenth',
+    'twenty': 'twentieth',
+    'thirty': 'thirtieth',
+    'forty': 'fortieth',
+    'fifty': 'fiftieth',
+    'sixty': 'sixtieth',
+    'seventy': 'seventieth',
+    'eighty': 'eightieth',
+    'ninety': 'ninetieth',
   };
 
   String _cardinal(String digits) {
@@ -460,13 +701,25 @@ class Phonemizer {
   }
 
   static const Set<String> _marks = <String>{
-    ',', '.', '?', '!', ';', ':', '"', "'", '(', ')', '—', '…',
+    ',',
+    '.',
+    '?',
+    '!',
+    ';',
+    ':',
+    '"',
+    "'",
+    '(',
+    ')',
+    '—',
+    '…',
   };
 
   static bool _isSpace(String c) =>
       c == ' ' || c == '\n' || c == '\r' || c == '\t';
 
-  static bool _isDigit(String c) => c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57;
+  static bool _isDigit(String c) =>
+      c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57;
 
   static bool _isLetter(String c) {
     final int u = c.codeUnitAt(0);
@@ -540,8 +793,8 @@ class Phonemizer {
         final String currency = word.startsWith('£')
             ? 'pound'
             : word.startsWith('€')
-                ? 'euro'
-                : 'dollar';
+            ? 'euro'
+            : 'dollar';
         out.addAll(_expandMoney(word.substring(1), currency));
         continue;
       }
@@ -560,8 +813,9 @@ class Phonemizer {
           int.tryParse(date[1]) != null) {
         final int month = int.parse(date[0]);
         if (month >= 1 && month <= 12) {
-          out.addAll(_words(
-              '${_months[month - 1]} ${_ordinal(_cardinal(date[1]))}'));
+          out.addAll(
+            _words('${_months[month - 1]} ${_ordinal(_cardinal(date[1]))}'),
+          );
           continue;
         }
       }
@@ -577,11 +831,16 @@ class Phonemizer {
       // "10k", "2.5k": spoken as "... thousand".
       final Match? kNumber = RegExp(r'^(\d[\d,.]*)k$').firstMatch(word);
       if (kNumber != null) {
-        out.addAll(_words('${_cardinal(kNumber.group(1)!.replaceAll(',', ''))} thousand'));
+        out.addAll(
+          _words(
+            '${_cardinal(kNumber.group(1)!.replaceAll(',', ''))} thousand',
+          ),
+        );
         continue;
       }
       // Plain numbers, decimals, ordinals ("14th"), thousands separators.
-      final Match? number = RegExp(r'^(\d[\d,]*)(st|nd|rd|th)?$').firstMatch(word);
+      final Match? number = RegExp(r'^(\d[\d,]*)(st|nd|rd|th)?$')
+          .firstMatch(word);
       if (number != null) {
         String digits = number.group(1)!.replaceAll(',', '');
         String spoken = _cardinal(digits);
@@ -593,8 +852,12 @@ class Phonemizer {
       }
       final Match? decimal = RegExp(r'^(\d+)\.(\d+)$').firstMatch(word);
       if (decimal != null) {
-        out.addAll(_words('${_cardinal(decimal.group(1)!)} point '
-            '${decimal.group(2)!.split('').map((c) => _ones[int.parse(c)]).join(' ')}'));
+        out.addAll(
+          _words(
+            '${_cardinal(decimal.group(1)!)} point '
+            '${decimal.group(2)!.split('').map((c) => _ones[int.parse(c)]).join(' ')}',
+          ),
+        );
         continue;
       }
 
@@ -626,15 +889,18 @@ class Phonemizer {
     final String plural = currency == 'pound'
         ? 'pounds'
         : currency == 'euro'
-            ? 'euros'
-            : 'dollars';
+        ? 'euros'
+        : 'dollars';
     final String fraction = currency == 'pound' ? 'pence' : 'cents';
     if (whole == 'zero') {
       whole = '';
     }
     if (parts.length > 1) {
-      return _words('$whole ${whole.isEmpty ? '' : '$plural and '}'
-          '${_cardinal(parts[1])} $fraction'.trim());
+      return _words(
+        '$whole ${whole.isEmpty ? '' : '$plural and '}'
+                '${_cardinal(parts[1])} $fraction'
+            .trim(),
+      );
     }
     if (whole.isEmpty) return _words('zero $plural');
     return _words('$whole $plural');
@@ -649,8 +915,13 @@ class Phonemizer {
 
   List<_Token> _splitContractions(String word) {
     const Map<String, String> contractions = <String, String>{
-      "n't": ' not', "'s": ' s', "'re": ' are', "'ve": ' have',
-      "'ll": ' will', "'d": ' would', "'m": ' am',
+      "n't": ' not',
+      "'s": ' s',
+      "'re": ' are',
+      "'ve": ' have',
+      "'ll": ' will',
+      "'d": ' would',
+      "'m": ' am',
     };
     for (final MapEntry<String, String> c in contractions.entries) {
       if (word.endsWith(c.key)) {
@@ -701,7 +972,7 @@ class _Unit {
   // Sentence rules rewrite the last phone and may append a linking r, so each
   // unit must own its list — never mutate the shared lexicon/function tables.
   _Unit(this.word, List<Phone> phones, this.kind, this.finalForm)
-      : phones = List<Phone>.from(phones);
+    : phones = List<Phone>.from(phones);
 
   final String word;
   List<Phone> phones;

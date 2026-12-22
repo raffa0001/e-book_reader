@@ -31,30 +31,59 @@ class _WordMeaningSheetState extends State<WordMeaningSheet> {
   String? _error;
   bool _loading = true;
 
+  /// The distinct words of the selection; more than one shows a picker.
+  late final List<String> _words;
+  late String _word;
+
   @override
   void initState() {
     super.initState();
+    final Set<String> seen = <String>{};
+    _words = <String>[
+      for (final String part in widget.word.split(RegExp(r'[\s\u2014]+')))
+        if (DictionaryService.clean(part).isNotEmpty &&
+            seen.add(DictionaryService.clean(part)))
+          DictionaryService.clean(part),
+    ];
+    _word = _words.isEmpty ? widget.word : _words.first;
+    unawaited(_load());
+  }
+
+  void _pick(String word) {
+    if (word == _word) {
+      return;
+    }
+    setState(() {
+      _word = word;
+      _entry = null;
+      _error = null;
+      _loading = true;
+    });
     unawaited(_load());
   }
 
   Future<void> _load() async {
+    final String word = _word;
     try {
-      final DictionaryEntry? entry = await widget.service.lookup(
-        widget.word,
-      );
-      if (!mounted) {
+      final DictionaryEntry? entry = await widget.service.lookup(word);
+      // A slow answer for a word no longer picked is dropped.
+      if (!mounted || word != _word) {
         return;
       }
       setState(() {
         _entry = entry;
         _loading = false;
-        _error = entry == null ? 'No definition found for "${widget.word}".' : null;
+        _error = entry == null
+            ? 'No definition found for "$word".'
+            : null;
       });
-    } on Object catch (error) {
-      if (mounted) {
+    } on Object {
+      if (mounted && word == _word) {
         setState(() {
           _loading = false;
-          _error = 'Lookup failed: $error';
+          _error =
+              'Could not reach the dictionary. Check the internet connection '
+              'and try again.';
         });
       }
     }
@@ -62,12 +91,12 @@ class _WordMeaningSheetState extends State<WordMeaningSheet> {
 
   Future<void> _speak() async {
     try {
-      await _narration.speak(widget.word, voice: TinyVocaVoice.f2, speed: 0.9);
+      await _narration.speak(_word, voice: TinyVocaVoice.f2, speed: 0.9);
     } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not pronounce: $error')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not pronounce: $error')));
       }
     }
   }
@@ -83,21 +112,37 @@ class _WordMeaningSheetState extends State<WordMeaningSheet> {
     final ThemeData theme = Theme.of(context);
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+        padding: const EdgeInsets.fromLTRB(20, 8, 12, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
+            if (_words.length > 1)
+              // Capped and scrollable, so a long selection leaves room for
+              // the definition.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 96),
+                child: SingleChildScrollView(
+                  child: Wrap(
+                    spacing: 6,
+                    children: <Widget>[
+                      for (final String word in _words)
+                        ChoiceChip(
+                          label: Text(word),
+                          selected: word == _word,
+                          onSelected: (_) => _pick(word),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             Row(
               children: <Widget>[
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        widget.word,
-                        style: theme.textTheme.titleLarge,
-                      ),
+                      Text(_word, style: theme.textTheme.titleLarge),
                       if (_entry?.phonetic?.isNotEmpty ?? false)
                         Text(
                           _entry!.phonetic!,
@@ -125,54 +170,51 @@ class _WordMeaningSheetState extends State<WordMeaningSheet> {
                       ),
                     )
                   : _error != null
-                      ? Text(_error!, style: theme.textTheme.bodyMedium)
-                      : SingleChildScrollView(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              for (final DictionaryMeaning meaning
-                                  in _entry!.meanings) ...<Widget>[
-                                if (meaning.partOfSpeech.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 8),
-                                    child: Text(
-                                      meaning.partOfSpeech,
-                                      style: theme.textTheme.labelLarge
-                                          ?.copyWith(
-                                            color: theme.colorScheme.primary,
-                                          ),
-                                    ),
+                  ? Text(_error!, style: theme.textTheme.bodyMedium)
+                  : SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          for (final DictionaryMeaning meaning
+                              in _entry!.meanings) ...<Widget>[
+                            if (meaning.partOfSpeech.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  meaning.partOfSpeech,
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    color: theme.colorScheme.primary,
                                   ),
-                                for (final String definition
-                                    in meaning.definitions)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      '• $definition',
-                                      style: theme.textTheme.bodyMedium,
-                                    ),
+                                ),
+                              ),
+                            for (final String definition in meaning.definitions)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  '• $definition',
+                                  style: theme.textTheme.bodyMedium,
+                                ),
+                              ),
+                            for (final String example in meaning.examples.take(
+                              1,
+                            ))
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 16,
+                                  top: 2,
+                                ),
+                                child: Text(
+                                  '“$example”',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontStyle: FontStyle.italic,
+                                    color: theme.colorScheme.onSurfaceVariant,
                                   ),
-                                for (final String example
-                                    in meaning.examples.take(1))
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      left: 16,
-                                      top: 2,
-                                    ),
-                                    child: Text(
-                                      '“$example”',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            fontStyle: FontStyle.italic,
-                                            color: theme.colorScheme
-                                                .onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ),
-                              ],
-                            ],
-                          ),
-                        ),
+                                ),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
             ),
           ],
         ),

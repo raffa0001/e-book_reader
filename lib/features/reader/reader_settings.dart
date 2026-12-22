@@ -3,13 +3,15 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'page_colors.dart';
+
+export 'page_colors.dart';
+
 enum EpubLayout { paginated, scroll }
 
 enum PageColumns { one, two }
 
 enum PdfLayout { pages, continuous }
-
-enum ReaderTheme { system, light, sepia, dark }
 
 /// Reader preferences shared by both engines. Stored as JSON in one
 /// SharedPreferences key; small enough that a drift table would be overkill.
@@ -19,7 +21,8 @@ class ReaderSettings {
     this.columns = PageColumns.one,
     this.pdfLayout = PdfLayout.pages,
     this.twoPages = false,
-    this.theme = ReaderTheme.system,
+    this.lightPage = PageColors.cream,
+    this.darkPage = PageColors.dimCream,
     this.fontScale = 1.0,
     this.ttsSpeed = 1.0,
     this.ttsVoiceId,
@@ -38,7 +41,10 @@ class ReaderSettings {
   final PageColumns columns;
   final PdfLayout pdfLayout;
   final bool twoPages;
-  final ReaderTheme theme;
+
+  /// Page colors while the app is in light and in dark mode.
+  final PageColors lightPage;
+  final PageColors darkPage;
   final double fontScale;
   final double ttsSpeed;
   final String? ttsVoiceId;
@@ -61,7 +67,8 @@ class ReaderSettings {
     PageColumns? columns,
     PdfLayout? pdfLayout,
     bool? twoPages,
-    ReaderTheme? theme,
+    PageColors? lightPage,
+    PageColors? darkPage,
     double? fontScale,
     double? ttsSpeed,
     String? ttsVoiceId,
@@ -78,7 +85,8 @@ class ReaderSettings {
       columns: columns ?? this.columns,
       pdfLayout: pdfLayout ?? this.pdfLayout,
       twoPages: twoPages ?? this.twoPages,
-      theme: theme ?? this.theme,
+      lightPage: lightPage ?? this.lightPage,
+      darkPage: darkPage ?? this.darkPage,
       fontScale: fontScale ?? this.fontScale,
       ttsSpeed: ttsSpeed ?? this.ttsSpeed,
       ttsVoiceId: ttsVoiceId ?? this.ttsVoiceId,
@@ -97,7 +105,8 @@ class ReaderSettings {
     'columns': columns.name,
     'pdfLayout': pdfLayout.name,
     'twoPages': twoPages,
-    'theme': theme.name,
+    'lightPage': lightPage.toJson(),
+    'darkPage': darkPage.toJson(),
     'fontScale': fontScale,
     'ttsSpeed': ttsSpeed,
     'ttsVoiceId': ttsVoiceId,
@@ -127,7 +136,8 @@ class ReaderSettings {
       columns: parse('columns', PageColumns.values, PageColumns.one),
       pdfLayout: parse('pdfLayout', PdfLayout.values, PdfLayout.pages),
       twoPages: json['twoPages'] is bool ? json['twoPages'] as bool : false,
-      theme: parse('theme', ReaderTheme.values, ReaderTheme.system),
+      lightPage: PageColors.fromJson(json['lightPage'], PageColors.cream),
+      darkPage: PageColors.fromJson(json['darkPage'], PageColors.dimCream),
       fontScale: number('fontScale', 1.0),
       ttsSpeed: number('ttsSpeed', 1.0),
       ttsVoiceId: json['ttsVoiceId'] as String?,
@@ -149,22 +159,13 @@ class ReaderSettings {
     );
   }
 
-  /// Readium colors for the chosen theme, or `null` for the system default.
-  ({Color background, Color text})? get colors => switch (theme) {
-    ReaderTheme.light => (
-      background: const Color(0xFFFFFFFF),
-      text: const Color(0xFF1A1A1A),
-    ),
-    ReaderTheme.sepia => (
-      background: const Color(0xFFF4ECD8),
-      text: const Color(0xFF4A3B2A),
-    ),
-    ReaderTheme.dark => (
-      background: const Color(0xFF121212),
-      text: const Color(0xFFECECEC),
-    ),
-    ReaderTheme.system => null,
-  };
+  /// Page colors to draw with under the app's current brightness.
+  ({Color background, Color text}) colorsFor(Brightness brightness) {
+    final PageColors page = brightness == Brightness.dark
+        ? darkPage
+        : lightPage;
+    return (background: page.background, text: page.text);
+  }
 }
 
 class ReaderSettingsStore extends ChangeNotifier {
