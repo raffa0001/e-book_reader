@@ -66,26 +66,62 @@ class _LibraryScreenState extends State<LibraryScreen> {
     super.dispose();
   }
 
-  Future<void> _showAppearanceMenu() async {
-    final AppearanceMode? chosen = await showMenu<AppearanceMode>(
+  /// Bottom sheet with the three brightness options.
+  ///
+  /// A popup menu proved unreliable on device (invisible options); every
+  /// other setting in the app is a sheet, so appearance joins them.
+  Future<void> _showAppearanceSheet() async {
+    await showModalBottomSheet<void>(
       context: context,
-      items: <PopupMenuEntry<AppearanceMode>>[
-        for (final AppearanceMode mode in AppearanceMode.values)
-          PopupMenuItem<AppearanceMode>(
-            value: mode,
-            child: Text(
-              switch (mode) {
-                AppearanceMode.system => 'Follow system',
-                AppearanceMode.light => 'Light',
-                AppearanceMode.dark => 'Dark',
-              },
+      builder: (BuildContext sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Row(
+                children: <Widget>[
+                  const Icon(Icons.contrast_outlined),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Appearance',
+                    style: Theme.of(sheetContext).textTheme.titleMedium,
+                  ),
+                ],
+              ),
             ),
-          ),
-      ],
+            for (final AppearanceMode mode in AppearanceMode.values)
+              ListTile(
+                leading: Icon(
+                  switch (mode) {
+                    AppearanceMode.system => Icons.brightness_auto_outlined,
+                    AppearanceMode.light => Icons.light_mode_outlined,
+                    AppearanceMode.dark => Icons.dark_mode_outlined,
+                  },
+                ),
+                title: Text(
+                  switch (mode) {
+                    AppearanceMode.system => 'Follow system',
+                    AppearanceMode.light => 'Light',
+                    AppearanceMode.dark => 'Dark',
+                  },
+                ),
+                trailing: _appearance.value.mode == mode
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () async {
+                  await _appearance.update(AppearanceSettings(mode: mode));
+                  if (sheetContext.mounted) {
+                    Navigator.of(sheetContext).pop();
+                  }
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
     );
-    if (chosen != null) {
-      await _appearance.update(AppearanceSettings(mode: chosen));
-    }
   }
 
   List<Book> _visibleBooks() {
@@ -220,14 +256,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         actions: <Widget>[
           IconButton(
             tooltip: 'Appearance',
-            icon: Icon(
-              switch (_appearance.value.mode) {
-                AppearanceMode.system => Icons.brightness_auto_outlined,
-                AppearanceMode.light => Icons.light_mode_outlined,
-                AppearanceMode.dark => Icons.dark_mode_outlined,
-              },
-            ),
-            onPressed: () => unawaited(_showAppearanceMenu()),
+            icon: const Icon(Icons.contrast_outlined),
+            onPressed: () => unawaited(_showAppearanceSheet()),
           ),
           IconButton(
             tooltip: 'Bookmarks',
