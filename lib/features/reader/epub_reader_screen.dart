@@ -666,14 +666,11 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
           onSelectionAction: _onSelectionAction,
           loadingWidget: const Center(child: CircularProgressIndicator()),
         ),
-        EdgePullZone(
-          side: EdgeSide.right,
-          onTurn: () => unawaited(_turnPage(true)),
-        ),
-        EdgePullZone(
-          side: EdgeSide.left,
-          onTurn: () => unawaited(_turnPage(false)),
-        ),
+        // Edge zones above the native reader: a 2D page curl mirrors the
+        // finger's pull; the native WebView paging stays the single turn
+        // actor, so the two never fight.
+        const EdgePullZone(side: EdgeSide.right),
+        const EdgePullZone(side: EdgeSide.left),
       ],
     );
   }

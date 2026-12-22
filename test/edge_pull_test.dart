@@ -2,61 +2,74 @@ import 'package:ebooks/features/reader/edge_pull_page_turn.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Matches only the edge-curl painter, not framework-internal CustomPaints.
+final Finder curl = find.byWidgetPredicate(
+  (Widget w) =>
+      w is CustomPaint &&
+      w.painter.runtimeType.toString() == '_PageCurlPainter',
+);
+
 void main() {
-  testWidgets('a pull past the threshold turns the page once', (
+  testWidgets('a pull shows the edge curl and releasing clears it', (
     WidgetTester tester,
   ) async {
-    int turns = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Stack(
             children: <Widget>[
-              EdgePullZone(side: EdgeSide.right, onTurn: () => turns++),
+              EdgePullZone(side: EdgeSide.right),
             ],
           ),
         ),
       ),
     );
 
-    // The strip sits at the right edge; dragging left peels the page in.
-    await tester.drag(
-      find.descendant(
-        of: find.byType(EdgePullZone),
-        matching: find.byType(GestureDetector),
-      ),
-      const Offset(-400, 0),
-    );
-    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    // No curl before touching.
+    expect(curl, findsNothing);
 
-    expect(turns, 1);
+    // Drag inside the edge strip: the curl appears and follows the finger.
+    final TestGesture gesture = await tester.startGesture(
+      tester
+          .getRect(
+            find.descendant(
+              of: find.byType(EdgePullZone),
+              matching: find.byType(Listener),
+            ),
+          )
+          .center,
+    );
+    await gesture.moveBy(const Offset(-300, 0));
+    await tester.pump();
+    expect(curl, findsOneWidget);
+
+    // Releasing clears the curl; the widget never turns pages itself.
+    await gesture.up();
+    await tester.pump();
+    expect(curl, findsNothing);
   });
 
-  testWidgets('a short pull springs back without turning', (
+  testWidgets('taps and moves outside the strip never show the curl', (
     WidgetTester tester,
   ) async {
-    int turns = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Stack(
             children: <Widget>[
-              EdgePullZone(side: EdgeSide.right, onTurn: () => turns++),
+              EdgePullZone(side: EdgeSide.right),
             ],
           ),
         ),
       ),
     );
 
-    await tester.drag(
-      find.descendant(
-        of: find.byType(EdgePullZone),
-        matching: find.byType(GestureDetector),
-      ),
-      const Offset(-80, 0),
+    final TestGesture gesture = await tester.startGesture(
+      const Offset(200, 300),
     );
-    await tester.pumpAndSettle(const Duration(milliseconds: 300));
-
-    expect(turns, 0);
+    await gesture.moveBy(const Offset(-300, 0));
+    await tester.pump();
+    expect(curl, findsNothing);
+    await gesture.up();
   });
 }
